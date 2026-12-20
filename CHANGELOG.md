@@ -4,7 +4,7 @@
 
 Nothing yet.
 
-## 2.1.0 (unreleased)
+## 2.1.0 (2026-12-20)
 
 **Dashboard from Linux 1.1.0.** The page, alerts, limits and phone code now come from the
 Linux edition's release (`LINUX_VER` in build.sh) instead of a copy kept here.
