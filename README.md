@@ -1,5 +1,7 @@
 # PC monitor: Windows edition
 
+> Using Linux? Get **[PC Monitor for Linux](https://github.com/cptspatch/pc-monitor-linux)**.
+
 Windows port of `../pc-dashboard` (the Linux version), built for a PC with an AMD CPU and an
 AMD Radeon GPU. Same dashboard page and alerts. Sensors and FPS come from bundled tools,
 and it ships as one self-contained installer: nothing else for the user to install.
