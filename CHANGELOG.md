@@ -1,6 +1,10 @@
 # Changelog
 
-## 2.0.0 (in progress)
+## 3.0.0 (ideas, not started)
+
+Nothing yet.
+
+## 2.0.0 (2026-12-20)
 
 Theme: **view the dashboard on your phone over Wi-Fi.** Nothing else goes into 2.0;
 new ideas wait for 3.0.
