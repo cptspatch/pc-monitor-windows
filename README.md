@@ -9,7 +9,8 @@ and it ships as one self-contained installer: nothing else for the user to insta
     ./build.sh        # -> dist/PC-Monitor-Setup.exe (~18 MB); needs wine
 
 Downloads are cached in `.build-cache/`. Component versions are pinned at the top of
-`build.sh`; bump them there, and bump `APP_VER` for each release. The installer is
+`build.sh`; bump them there, and bump `APP_VER` for each release (and note it in
+CHANGELOG.md). The installer is
 compiled by Inno Setup (`windows/pcmonitor.iss`), which build.sh installs into its own
 Wine prefix, `.build-cache/wine`. The user's instructions are in `windows/README.txt`
 (installed as README.txt). The old zip + `Setup.cmd` approach is kept for reference in
@@ -41,6 +42,12 @@ Wine prefix, `.build-cache/wine`. The user's instructions are in `windows/README
 
   Uninstall (Apps & features) removes the tasks, shortcuts and settings, and asks about
   PawnIO. Without the task, launch.pyw falls back to a normal UAC prompt.
+- **Phone viewing (2.0):** an installer checkbox sets
+  `HKLM\SOFTWARE\PC Monitor\PhoneAccess` and adds a firewall rule (pythonw.exe, local
+  subnet only). `app.py` then binds `0.0.0.0` instead of `127.0.0.1`, and `/api/phone`
+  (`phone.py`) returns the PC's LAN addresses plus a QR code (segno, SVG) for the
+  dashboard's Phone button. The page is read-only (GET only), so nothing can be changed
+  from the phone. See CHANGELOG.md.
 - **Thresholds:**
   - GPU edge temperature: warn 80, critical 88 °C.
   - GPU hot spot: warn 100, critical 107 °C (Radeon throttles at 110).
@@ -55,7 +62,7 @@ Wine prefix, `.build-cache/wine`. The user's instructions are in `windows/README
 
     C:\Program Files\PC Monitor\   (staged in dist/PC-Monitor/)
       README.txt, unins000.exe
-      app/        server.py sensors.py presentmon.py alerts.py app.py launch.pyw static/
+      app/        server.py sensors.py presentmon.py alerts.py phone.py app.py launch.pyw static/
       runtime/    python/ (embeddable 3.14 + site-packages; python314._pth adds ..\..\app)
                   lhm/ (LibreHardwareMonitorLib + deps)  presentmon/PresentMon.exe
                   pawnio/PawnIO_setup.exe  pcmonitor.ico

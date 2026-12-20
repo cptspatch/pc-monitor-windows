@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 
-APP_VER=1.0.0         # bump for each release you send out
+APP_VER=2.0.0         # bump for each release you send out
 PY_VER=3.14.11
 LHM_VER=0.9.6
 PM_VER=2.6.1
@@ -14,7 +14,8 @@ PAWNIO_VER=2.2.0
 INNO_VER=6.7.4
 # Windows wheels (pinned; pure Python except psutil and cffi)
 WHEELS=(psutil==7.2.2 pywebview==6.2.1 pythonnet==3.2.1 clr_loader==0.3.1 cffi==2.1.1
-        pycparser==3.12 bottle==0.13.5 typing_extensions==4.16.0)
+        pycparser==3.12 bottle==0.13.5 typing_extensions==4.16.0
+        segno==1.6.6)   # segno: QR code for the phone view (2.0)
 SDISTS=(proxy_tools==0.1.0)   # no wheel on PyPI: built here (pure Python)
 
 CACHE=.build-cache
@@ -63,7 +64,7 @@ rm -rf "$OUT" dist/PC-Monitor-Windows.zip dist/PC-Monitor-Setup.exe
 mkdir -p "$OUT"/{app/static,runtime/python,runtime/lhm,runtime/presentmon,runtime/pawnio,licenses}
 
 # app
-cp server.py sensors.py presentmon.py alerts.py app.py launch.pyw "$OUT/app/"
+cp server.py sensors.py presentmon.py alerts.py phone.py app.py launch.pyw "$OUT/app/"
 cp static/index.html "$OUT/app/static/"
 for f in static/companion.*; do [ -e "$f" ] && cp "$f" "$OUT/app/static/"; done
 
@@ -107,7 +108,7 @@ done
 # sanity checks
 for f in python.exe pythonw.exe "python$PYTAG.zip"; do [ -f "$PYDIR/$f" ] || { echo "missing $f"; exit 1; }; done
 for f in "$SITE/_cffi_backend.cp$PYTAG-win_amd64.pyd" "$SITE/pythonnet/runtime/Python.Runtime.dll" \
-         "$SITE/psutil" "$SITE/webview" "$OUT/runtime/lhm/LibreHardwareMonitorLib.dll" \
+         "$SITE/psutil" "$SITE/webview" "$SITE/segno" "$OUT/app/phone.py" "$OUT/runtime/lhm/LibreHardwareMonitorLib.dll" \
          "$SITE"/webview/lib/runtimes/{win-arm64,win-x64,win-x86}/native/WebView2Loader.dll; do
     [ -e "$f" ] || { echo "missing $f"; exit 1; }
 done

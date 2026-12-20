@@ -70,7 +70,8 @@ def set_window_icon(win):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--minimized", action="store_true", help="start minimized to the taskbar")
-    ap.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to also view it from your phone")
+    ap.add_argument("--host", default=None,
+                    help="default: 0.0.0.0 if the installer's phone option is on, else 127.0.0.1")
     ap.add_argument("--port", type=int, default=8765)
     args = ap.parse_args()
 
@@ -85,11 +86,14 @@ def main():
     except (AttributeError, OSError):
         pass
 
+    import phone
     import server
     server.lower_priority()
-    sampler, srv, port = server.start(args.host, args.port)
+    host = args.host or ("0.0.0.0" if phone.enabled() else "127.0.0.1")
+    sampler, srv, port = server.start(host, args.port)
     print(f"elevated={sampler.static['elevated']} sensor_error={sampler.static['sensor_error']} "
           f"cpu={sampler.static['cpu_model']} gpu={sampler.static['gpu']}")
+    print(f"serving on {host}:{port}" + (f" (phone: {phone.lan_addresses()})" if host != "127.0.0.1" else ""))
 
     import webview
     # alert beeps must play without a click first

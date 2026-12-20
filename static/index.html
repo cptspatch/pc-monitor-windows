@@ -200,6 +200,14 @@
 
   dialog#table-view { width: min(1400px, 92vw); max-height: 85vh; padding: 14px 18px; color: var(--text-primary); background: var(--panel); }
   dialog#table-view::backdrop { background: rgba(3,8,14,.7); }
+  dialog#phone-view { width: min(460px, 92vw); padding: 14px 18px; color: var(--text-primary); background: var(--panel); }
+  dialog#phone-view::backdrop { background: rgba(3,8,14,.7); }
+  #phone-body { text-align: center; font-size: 15px; line-height: 1.45; }
+  #phone-body .qr { display: inline-block; margin: 14px 0 8px; line-height: 0; }
+  #phone-body .qr svg { width: min(300px, 70vw); height: auto; border-radius: 6px; }
+  #phone-body .url { font-size: 18px; font-weight: 700; color: var(--heading); user-select: all; word-break: break-all; }
+  #phone-body .note { color: var(--text-secondary); font-size: 13px; margin-top: 10px; text-align: left; }
+  #phone-body .note li { margin: 3px 0; }
   dialog .dlg-head { display: flex; justify-content: space-between; align-items: center; font-weight: 600; color: var(--heading); }
   dialog button, .hdr-btn { cursor: pointer; }
   dialog button { background: var(--panel-2); color: var(--text-primary); border: 1px solid var(--edge); border-radius: 6px; font: inherit; padding: 3px 10px; }
@@ -263,6 +271,14 @@
     .plot { flex: none; height: 180px; }
     .companion { height: 260px; }
   }
+  @media (max-width: 600px) {   /* phone (2.0): header wraps instead of running off-screen */
+    header { padding: 10px 12px 4px; }
+    #title-sub { display: none; }
+    .hdr-right { justify-items: start; width: 100%; }
+    .hdr-right .muted { text-align: left; }
+    .controls, .ranges { flex-wrap: wrap; }
+    .ranges button { padding-left: 8px; padding-right: 8px; }
+  }
 </style>
 </head>
 <body>
@@ -299,6 +315,7 @@
         <button data-range="session" aria-pressed="false">Session</button>
       </div>
       <button class="hdr-btn" id="open-table" title="Show the recent readings as a table">Data</button>
+      <button class="hdr-btn" id="open-phone" title="View this dashboard on your phone (same Wi-Fi)">📱 Phone</button>
       <span class="conn" id="conn">Live</span>
     </div>
   </div>
@@ -410,6 +427,10 @@
 <dialog class="panel" id="table-view">
   <div class="dlg-head"><span>Data table: most recent 60 rows in the selected range</span><button id="close-table">Close</button></div>
   <div id="table-wrap"></div>
+</dialog>
+<dialog class="panel" id="phone-view">
+  <div class="dlg-head"><span>View on your phone</span><button id="close-phone">Close</button></div>
+  <div id="phone-body">…</div>
 </dialog>
 <div class="tip" id="tip"></div>
 
@@ -987,6 +1008,40 @@ function renderTable() {
 }
 $("open-table").addEventListener("click", () => { $("table-view").showModal(); renderTable(); });
 $("close-table").addEventListener("click", () => $("table-view").close());
+
+// ------------------------------------------------------------------ phone view (2.0)
+// The QR code and address come from /api/phone. The button only shows on the PC itself.
+
+async function renderPhone() {
+  const body = $("phone-body");
+  let p;
+  try { p = await (await fetch("/api/phone")).json(); }
+  catch { body.textContent = "Could not get the phone address. Try again in a moment."; return; }
+  if (!p.enabled) {
+    body.innerHTML = `<p>Phone viewing is turned off.</p>
+      <p class="note">To turn it on, run <b>PC-Monitor-Setup.exe</b> again and tick
+      <b>“Let me view PC Monitor on my phone”</b>. Your settings are kept.</p>`;
+  } else if (!p.urls.length) {
+    body.innerHTML = `<p>This PC isn't connected to a home network right now, so there's no address for your phone.</p>`;
+  } else {
+    body.innerHTML = `<div>Point your phone's camera at the code, then tap the link.</div>
+      <div class="qr">${p.qr}</div>
+      <div>or type this in your phone's browser:</div>
+      <div class="url">${esc(p.urls[0].replace(/\/$/, ""))}</div>
+      ${p.urls.length > 1 ? `<div class="note">Other addresses of this PC: ${p.urls.slice(1).map(esc).join(", ")}</div>` : ""}
+      <ul class="note">
+        <li>Your phone must be on the <b>same Wi-Fi</b> as this PC (not mobile data).</li>
+        <li>PC Monitor has to be open on the PC while you watch on the phone.</li>
+        <li>Tip: add it to your home screen for one-tap access. The address can change
+            after the router restarts; if it stops working, scan the code again.</li>
+      </ul>`;
+  }
+}
+if (["localhost", "127.0.0.1", "[::1]"].includes(location.hostname))
+  $("open-phone").addEventListener("click", () => { $("phone-view").showModal(); renderPhone(); });
+else
+  $("open-phone").remove();   // already on the phone
+$("close-phone").addEventListener("click", () => $("phone-view").close());
 
 // ------------------------------------------------------------------ loop
 function drawAll() {

@@ -4,8 +4,9 @@ and serves a live dashboard page. Standard library HTTP server + psutil, with
 CPU/GPU sensors from the bundled LibreHardwareMonitorLib (sensors.py) and game
 FPS/frametimes from the bundled PresentMon (presentmon.py).
 
-Normally started by app.py (the window). For a browser / phone on the LAN instead:
-    runtime\\python\\python.exe app\\server.py --host 0.0.0.0
+Normally started by app.py (the window), which also serves it to phones on the home
+network when the installer's phone option is on (see phone.py). Standalone, for testing:
+    runtime\\python\\python.exe app\\server.py [--host 0.0.0.0]
 """
 import argparse
 import ctypes
@@ -21,6 +22,7 @@ from pathlib import Path
 
 import psutil
 
+import phone
 from alerts import Alerts
 from presentmon import PresentMonTail
 from sensors import Lhm
@@ -219,6 +221,7 @@ class Sampler(threading.Thread):
 # ---------------------------------------------------------------- http
 class Handler(BaseHTTPRequestHandler):
     sampler: Sampler = None
+    bound = ("127.0.0.1", 8765)   # (host, port) the server listens on, set by start()
     protocol_version = "HTTP/1.1"
 
     def log_message(self, *a):  # keep quiet
@@ -246,6 +249,8 @@ class Handler(BaseHTTPRequestHandler):
             with s.lock:
                 rows = list(s.coarse if coarse else s.fine)
             self._send(200, json.dumps(rows, separators=(",", ":")), "application/json")
+        elif path == "/api/phone":
+            self._send(200, json.dumps(phone.info(*self.bound)), "application/json")
         elif path == "/api/stream":
             self._stream()
         elif path == "/companion":   # optional picture for the status panel
@@ -307,6 +312,7 @@ def start(host="127.0.0.1", port=8765):
     except OSError:   # port taken by something else: let Windows pick one
         srv = ThreadingHTTPServer((host, 0), Handler)
     srv.daemon_threads = True
+    Handler.bound = (host, srv.server_address[1])
     threading.Thread(target=srv.serve_forever, daemon=True, name="http").start()
     return sampler, srv, srv.server_address[1]
 

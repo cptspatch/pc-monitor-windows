@@ -1,0 +1,26 @@
+# Changelog
+
+## 2.0.0 (in progress)
+
+Theme: **view the dashboard on your phone over Wi-Fi.** Nothing else goes into 2.0;
+new ideas wait for 3.0.
+
+- Installer: new checkbox "Let me view PC Monitor on my phone (same Wi-Fi)", ticked by
+  default. It sets `HKLM\SOFTWARE\PC Monitor\PhoneAccess` and adds the Windows Firewall
+  rule "PC Monitor (phone access)": PC Monitor's pythonw.exe only, TCP, devices on the
+  local subnet only, any network profile (home PCs are often set to "Public").
+  Unticking it on a reinstall turns phone viewing off and removes the rule.
+- App: serves the dashboard on the home network when that setting is on (`phone.py`);
+  the window itself is unchanged. One copy runs, with full data (CPU temps and FPS
+  included), unlike the old "run server.py by hand" instructions.
+- Dashboard: new **Phone** button with a QR code (segno) and the address to type.
+  It explains what to do if phone viewing is off or the PC has no network.
+- Phone-width layout: the header wraps instead of running off the screen.
+- Start menu: "PC Monitor - Read me" shortcut. README has a new phone section.
+- Upgrades from 1.0.0 in place: keeps settings and the sign-in choice; the new phone
+  checkbox starts ticked.
+
+## 1.0.0 (2026-12-20)
+
+First release as a single installer (`PC-Monitor-Setup.exe`, Inno Setup), replacing
+the zip + Setup.cmd package that antivirus flagged.

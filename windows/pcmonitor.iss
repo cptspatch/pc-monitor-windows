@@ -5,7 +5,11 @@
 ;   - installs or updates the PawnIO driver (CPU sensors)
 ;   - registers the "PC Monitor" scheduled task (runs elevated, so shortcuts never prompt)
 ;     and, if ticked, "PC Monitor (at sign-in)"
-;   - creates Start menu / Desktop shortcuts and an Apps & features entry
+;   - if ticked (2.0+), lets phones on the home network view the dashboard: sets
+;     HKLM\SOFTWARE\PC Monitor\PhoneAccess (read by phone.py) and adds a firewall rule
+;   - creates Start menu / Desktop shortcuts (and a Read me) and an Apps & features entry
+; Upgrades: same AppId, so a newer Setup.exe installs over an older one in place. Inno
+; remembers the ticked tasks; a task new in this version starts at its default.
 ; No PowerShell and no script files: plain installer steps, which antivirus is fine with.
 
 #ifndef AppVer
@@ -46,7 +50,16 @@ UsedUserAreasWarning=no
 
 [Tasks]
 Name: desktopicon; Description: "Put a PC Monitor shortcut on the desktop"
+Name: phone; Description: "Let me view PC Monitor on my phone (same Wi-Fi)"
 Name: autostart; Description: "Start PC Monitor automatically (minimized) when I sign in"; Flags: unchecked
+
+[Registry]
+; phone.py reads this. Written either way, so unticking it on a reinstall turns it off.
+Root: HKLM; Subkey: "SOFTWARE\PC Monitor"; Flags: uninsdeletekey
+Root: HKLM; Subkey: "SOFTWARE\PC Monitor"; ValueType: dword; ValueName: "PhoneAccess"; \
+  ValueData: 1; Tasks: phone
+Root: HKLM; Subkey: "SOFTWARE\PC Monitor"; ValueType: dword; ValueName: "PhoneAccess"; \
+  ValueData: 0; Tasks: not phone
 
 [InstallDelete]
 ; clean upgrade: no leftovers from an older version
@@ -65,6 +78,8 @@ Name: "{autodesktop}\PC Monitor"; Filename: "{app}\runtime\python\pythonw.exe"; 
   Parameters: """{app}\app\launch.pyw"""; WorkingDir: "{app}\app"; \
   IconFilename: "{app}\runtime\pcmonitor.ico"; Comment: "PC Monitor: CPU, GPU and FPS while you play"; \
   Tasks: desktopicon
+Name: "{autoprograms}\PC Monitor - Read me"; Filename: "{app}\README.txt"; \
+  Comment: "How to use PC Monitor, view it on your phone, and get help"
 
 [Run]
 Filename: "{app}\runtime\python\pythonw.exe"; Parameters: """{app}\app\launch.pyw"""; \
@@ -78,6 +93,7 @@ Type: filesandordirs; Name: "{app}"
 const
   TaskMain = 'PC Monitor';
   TaskLogin = 'PC Monitor (at sign-in)';
+  FirewallRule = 'PC Monitor (phone access)';
   PawnKey = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO';
 
 { ---------------------------------------------------------------- helpers }
@@ -259,6 +275,34 @@ begin
               'Running this installer again may fix it.';
 end;
 
+{ ---------------------------------------------------------------- phone access firewall rule }
+
+function RunNetsh(Params: String): Boolean;
+var
+  Code: Integer;
+begin
+  Result := Exec(ExpandConstant('{sys}\netsh.exe'), 'advfirewall firewall ' + Params, '',
+                 SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
+  Log('netsh advfirewall firewall ' + Params + ' -> ' + IntToStr(Code));
+end;
+
+procedure RemoveFirewallRule;
+begin
+  RunNetsh('delete rule name="' + FirewallRule + '"');   { fails harmlessly if absent }
+end;
+
+{ Lets devices on the same local network (remoteip=localsubnet) reach PC Monitor's
+  pythonw.exe, on any network profile: many home PCs have their network set to
+  "Public", and a private-only rule would silently not work there. }
+function AddFirewallRule: Boolean;
+begin
+  RemoveFirewallRule;   { no duplicates on reinstall }
+  Result := RunNetsh('add rule name="' + FirewallRule + '" dir=in action=allow ' +
+    'program="' + ExpandConstant('{app}\runtime\python\pythonw.exe') + '" protocol=TCP ' +
+    'remoteip=localsubnet profile=any enable=yes ' +
+    'description="Lets phones on your home network view the PC Monitor dashboard."');
+end;
+
 { ---------------------------------------------------------------- install steps }
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
@@ -290,6 +334,14 @@ begin
   else
     DeleteTask(TaskLogin);
 
+  WizardForm.StatusLabel.Caption := 'Setting up phone viewing...';
+  if WizardIsTaskSelected('phone') then begin
+    if not AddFirewallRule then
+      Problems := Problems + 'Could not add the firewall rule for phone viewing: your phone ' +
+                  'may not be able to connect.' + #13#10#13#10;
+  end else
+    RemoveFirewallRule;
+
   if (Problems <> '') and not WizardSilent then
     MsgBox(Trim(Problems), mbInformation, MB_OK);
 end;
@@ -302,6 +354,7 @@ begin
   StopPcMonitor;
   DeleteTask(TaskMain);
   DeleteTask(TaskLogin);
+  RemoveFirewallRule;
   DelTree(ExpandConstant('{localappdata}\PCMonitor'), True, True, True);
   if (PawnInstalledVersion <> '') and not UninstallSilent then
     if MsgBox('Also remove the PawnIO driver?' + #13#10#13#10 +
