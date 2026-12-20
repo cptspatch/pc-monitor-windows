@@ -4,6 +4,24 @@
 
 Nothing yet.
 
+## 2.1.0 (unreleased)
+
+**Dashboard from Linux 1.1.0.** The page, alerts, limits and phone code now come from the
+Linux edition's release (`LINUX_VER` in build.sh) instead of a copy kept here.
+
+What changes for Windows users (the page looks the same on a Radeon PC):
+- Alert temperatures fit the PC's parts (`limits.py`): the same as 2.0 for a Radeon card
+  and a 7800X3D; other Ryzen and Intel CPUs get limits from their own TjMax, and an
+  NVIDIA card gets 78/83 °C. The hot spot chart line, tile and alert appear only when the
+  card reports a hot spot.
+- "Page file" use always shows a number, even when Windows' performance counters are off.
+
+Data service (`server.py`, `sensors.py`): `/api/static` has `cpu_temp_label`,
+`has_cpu_power`, `swap_label`, `elevated_hint`, `limits`, and in `gpu`: lower-case
+`vendor`, `integrated`, `has_hotspot`, `has_throttle`. Samples send `gpu.throttle` and
+`gpu.pstate` as null; rows have `gpu_throttle` (null). Passes the Linux
+`tools/check_api.py`.
+
 ## 2.0.0 (2026-12-20)
 
 Theme: **view the dashboard on your phone over Wi-Fi.** Nothing else goes into 2.0;

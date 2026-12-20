@@ -34,6 +34,9 @@ CPU_SENSORS = [
                              "Core Max", "Package"]),
     ("power_w", "Power", ["Package", "CPU Package"]),
 ]
+# LHM sensor name -> the short label the page shows for "CPU temperature"
+CPU_TEMP_LABELS = {"Core (Tctl/Tdie)": "Tctl", "Core (Tctl)": "Tctl", "Core (Tdie)": "Tdie",
+                   "CPU Package": "Package", "Package": "Package", "Core Max": "Core max"}
 CCD_RE = re.compile(r"^CCD ?(\d+) \(Tdie\)$")
 CORE_CLOCK_RE = re.compile(r"^(?:Core|CPU Core) #(\d+)$")
 
@@ -43,6 +46,7 @@ class Lhm:
         self.error = None
         self.cpu = self.gpu = None
         self.cpu_name = None
+        self.cpu_temp_label = "Tctl"
         self.gpu_static = {}
         self._gpu_map = {}
         self._cpu_map = {}
@@ -94,6 +98,8 @@ class Lhm:
         if self.cpu:
             self.cpu_name = str(self.cpu.Name)
             self._cpu_map = self._pick(self.cpu, CPU_SENSORS)
+            if "temp" in self._cpu_map:
+                self.cpu_temp_label = CPU_TEMP_LABELS.get(str(self._cpu_map["temp"].Name), "Tctl")
             clocks = []
             for s in self.cpu.Sensors:
                 st, name = str(s.SensorType), str(s.Name)
@@ -108,8 +114,11 @@ class Lhm:
             tot = self._val(self._gpu_map.get("vram_total_mb"))
             self.gpu_static = {
                 "name": str(self.gpu.Name),
-                "vendor": str(self.gpu.HardwareType).replace("Gpu", ""),
+                "vendor": str(self.gpu.HardwareType).replace("Gpu", "").lower(),   # amd, nvidia, intel
+                "integrated": self._is_igpu(self.gpu),
                 "vram_total_gb": round(tot / 1024, 2) if tot else None,
+                "has_hotspot": "hotspot" in self._gpu_map,
+                "has_throttle": False,   # LHM doesn't report throttle reasons
             }
 
     @staticmethod
@@ -132,9 +141,15 @@ class Lhm:
             if str(s.SensorType) == "SmallData" and str(s.Name) in ("GPU Memory Total",
                                                                     "D3D Dedicated Memory Total"):
                 vram = max(vram, self._val(s) or 0)
+        return (str(hw.HardwareType) != "GpuIntel", not self._is_igpu(hw), vram)
+
+    @staticmethod
+    def _is_igpu(hw):
+        """Graphics built into the CPU (Intel UHD/Iris, Ryzen's Radeon Graphics)."""
         name = str(hw.Name)
-        igpu = name.endswith("(TM) Graphics") or name in ("AMD Radeon Graphics",)
-        return (str(hw.HardwareType) != "GpuIntel", not igpu, vram)
+        if str(hw.HardwareType) == "GpuIntel":
+            return not re.search(r"Arc\(TM\) [A-Z]\d", name)   # Arc A770, B580...: cards
+        return name.endswith("(TM) Graphics") or name == "AMD Radeon Graphics"
 
     @staticmethod
     def _val(sensor):
@@ -156,7 +171,7 @@ class Lhm:
             x = self._val(sensor)
             return x if x else None
         temp = v(self._cpu_map.get("temp"))
-        temps = {"Tctl": round(temp, 1)} if temp is not None else {}
+        temps = {self.cpu_temp_label: round(temp, 1)} if temp is not None else {}
         for label, s in self._ccds:
             t = v(s)
             if t is not None:
@@ -194,7 +209,8 @@ class Lhm:
             "power_limit_w": None,   # not exposed for AMD cards
             "fan": rnd(r.get("fan")),
             "fan_rpm": rnd(r.get("fan_rpm")),
-            "throttle": [],          # NVIDIA-only concept; AMD hot spot shown instead
+            "pstate": None,          # NVIDIA-on-Linux only
+            "throttle": None,        # not reported (has_throttle false); AMD hot spot shown instead
         }
 
     def close(self):

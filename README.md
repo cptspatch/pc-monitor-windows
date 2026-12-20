@@ -6,6 +6,23 @@ Windows port of `../pc-dashboard` (the Linux version), built for a PC with an AM
 AMD Radeon GPU. Same dashboard page and alerts. Sensors and FPS come from bundled tools,
 and it ships as one self-contained installer: nothing else for the user to install.
 
+## Shared with the Linux edition
+
+Linux is the main edition. The dashboard page (`static/index.html`, `static/companion.png`),
+`alerts.py`, `limits.py` and `phone.py` are written once, in
+[pc-monitor-linux](https://github.com/cptspatch/pc-monitor-linux), and **this repo keeps no
+copies**: `build.sh` downloads the Linux release named by `LINUX_VER` and copies them into
+the package. Change them there, release Linux, then raise `LINUX_VER` here.
+
+- The page reads everything that differs between PCs from this edition's `server.py`
+  (`/api/static`, samples, history rows), as described in the Linux repo's `API.md`.
+- Check a running data service against it with the Linux repo's
+  `tools/check_api.py http://localhost:8765`.
+- To try unreleased Linux changes: `LINUX_SRC=../pc-dashboard ./build.sh` (never for a
+  release).
+- Each edition has its own version number; the changelog says which Linux release each
+  Windows release matches.
+
 ## Build the installer (on Linux)
 
     ./build.sh        # -> dist/PC-Monitor-Setup.exe (~18 MB); needs wine
@@ -50,12 +67,11 @@ Wine prefix, `.build-cache/wine`. The user's instructions are in `windows/README
   (`phone.py`) returns the PC's LAN addresses plus a QR code (segno, SVG) for the
   dashboard's Phone button. The page is read-only (GET only), so nothing can be changed
   from the phone. See CHANGELOG.md.
-- **Thresholds:**
+- **Thresholds** come from the shared `limits.py` (`limits_for`), sent to the page as
+  `/api/static` "limits" and passed to `Alerts`. For a Radeon card and a 7800X3D:
   - GPU edge temperature: warn 80, critical 88 °C.
   - GPU hot spot: warn 100, critical 107 °C (Radeon throttles at 110).
-  - CPU Tctl: warn 80, critical 87 °C.
-
-  They're set in `alerts.py`, and `LIMITS` in `static/index.html` must match.
+  - CPU Tctl: warn 80, critical 87 °C (9 and 2 below the CPU's TjMax).
 - **Logs** are on the Windows PC in `%LOCALAPPDATA%\PCMonitor\`:
   - `pcmonitor.log`: startup info and errors;
   - `presentmon.log`: PresentMon failures.
@@ -64,7 +80,8 @@ Wine prefix, `.build-cache/wine`. The user's instructions are in `windows/README
 
     C:\Program Files\PC Monitor\   (staged in dist/PC-Monitor/)
       README.txt, unins000.exe
-      app/        server.py sensors.py presentmon.py alerts.py phone.py app.py launch.pyw static/
+      app/        server.py sensors.py presentmon.py app.py launch.pyw
+                  + from Linux: alerts.py limits.py phone.py static/
       runtime/    python/ (embeddable 3.14 + site-packages; python314._pth adds ..\..\app)
                   lhm/ (LibreHardwareMonitorLib + deps)  presentmon/PresentMon.exe
                   pawnio/PawnIO_setup.exe  pcmonitor.ico
@@ -84,8 +101,10 @@ Wine prefix, `.build-cache/wine`. The user's instructions are in `windows/README
 
   Wine has no Task Scheduler scripting and its schtasks lacks these options, so both
   task steps fail there (logged); everything else runs.
-- The page can be checked on Linux with simulated sensors: run `server.py` with `Lhm` /
-  `PresentMonTail` swapped for fakes, and open it in a browser.
+- The page can be checked on Linux with simulated sensors: run the built
+  `dist/PC-Monitor/app/server.py` with `sensors.Lhm` / `presentmon.PresentMonTail`
+  swapped for fakes (and `phone.enabled` stubbed: on Linux it reads the Linux setting),
+  then open it in a browser.
 - Not testable here: pywebview/WebView2, the scheduled task, the PawnIO
   install, real AMD sensor names and PresentMon capture. The first run on the real PC is
   the test; ask for `pcmonitor.log`.

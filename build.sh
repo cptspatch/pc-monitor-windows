@@ -3,10 +3,16 @@
 # (embedded Python + libraries, LibreHardwareMonitorLib, PresentMon, PawnIO setup),
 # compiled with Inno Setup running under Wine (installed into .build-cache/wine).
 # Downloads are cached in .build-cache/. Bump the versions below to update a component.
+#
+# The dashboard page, alerts, limits and phone code are shared with the Linux edition and
+# come from its tagged release LINUX_VER (github.com/cptspatch/pc-monitor-linux); this
+# repo keeps no copies. To test unreleased Linux changes: LINUX_SRC=../pc-dashboard ./build.sh
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 
-APP_VER=2.0.0         # bump for each release you send out
+APP_VER=2.1.0         # bump for each release you send out
+LINUX_VER=1.1.0       # Linux release whose dashboard page this build ships
+SHARED=(static/index.html static/companion.png alerts.py phone.py limits.py)
 PY_VER=3.14.11
 LHM_VER=0.9.6
 PM_VER=2.6.1
@@ -39,6 +45,7 @@ fetch "https://github.com/namazso/PawnIO.Setup/releases/download/$PAWNIO_VER/Paw
 fetch "https://raw.githubusercontent.com/LibreHardwareMonitor/LibreHardwareMonitor/v$LHM_VER/LICENSE" "LICENSE-LibreHardwareMonitor.txt"
 fetch "https://raw.githubusercontent.com/GameTechDev/PresentMon/v$PM_VER/LICENSE.txt" "LICENSE-PresentMon.txt"
 fetch "https://raw.githubusercontent.com/namazso/PawnIO/master/COPYING" "LICENSE-PawnIO.txt"
+fetch "https://github.com/cptspatch/pc-monitor-linux/archive/refs/tags/v$LINUX_VER.tar.gz" "pc-monitor-linux-$LINUX_VER.tar.gz"
 fetch "https://github.com/jrsoftware/issrc/releases/download/is-${INNO_VER//./_}/innosetup-$INNO_VER.exe" "innosetup-$INNO_VER.exe"
 
 command -v wine >/dev/null || { echo "wine is needed to run the Inno Setup compiler"; exit 1; }
@@ -63,10 +70,20 @@ echo "== assembling $OUT"
 rm -rf "$OUT" dist/PC-Monitor-Windows.zip dist/PC-Monitor-Setup.exe
 mkdir -p "$OUT"/{app/static,runtime/python,runtime/lhm,runtime/presentmon,runtime/pawnio,licenses}
 
-# app
-cp server.py sensors.py presentmon.py alerts.py phone.py app.py launch.pyw "$OUT/app/"
-cp static/index.html "$OUT/app/static/"
-for f in static/companion.*; do [ -e "$f" ] && cp "$f" "$OUT/app/static/"; done
+# app: this edition's own files, then the shared ones from the Linux edition
+cp server.py sensors.py presentmon.py app.py launch.pyw "$OUT/app/"
+if [ -n "${LINUX_SRC:-}" ]; then
+    SHARED_FROM=$LINUX_SRC
+    echo "  shared files from $LINUX_SRC (testing only: release builds use Linux $LINUX_VER)"
+else
+    SHARED_FROM="$CACHE/pc-monitor-linux-$LINUX_VER"
+    rm -rf "$SHARED_FROM"
+    tar -xzf "$CACHE/pc-monitor-linux-$LINUX_VER.tar.gz" -C "$CACHE"
+fi
+for f in "${SHARED[@]}"; do
+    [ -f "$SHARED_FROM/$f" ] || { echo "missing shared file $f in $SHARED_FROM"; exit 1; }
+    cp "$SHARED_FROM/$f" "$OUT/app/$f"
+done
 
 # python: embeddable distribution + wheels unpacked into Lib\site-packages
 PYDIR="$OUT/runtime/python"

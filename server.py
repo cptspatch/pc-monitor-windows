@@ -22,6 +22,7 @@ from pathlib import Path
 
 import psutil
 
+import limits
 import phone
 from alerts import Alerts
 from presentmon import PresentMonTail
@@ -30,6 +31,8 @@ from sensors import Lhm
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent                     # the extracted PC Monitor folder
 RUNTIME = ROOT / "runtime"
+ELEVATED_HINT = ("not running as admin: reinstall PC Monitor (run PC-Monitor-Setup.exe) "
+                 "for CPU temps and FPS")
 DATA_DIR = Path(os.environ.get("LOCALAPPDATA", str(HERE))) / "PCMonitor"
 INTERVAL = 1.0            # seconds between samples
 FINE_LEN = 3600           # 1 h of 1 s samples
@@ -54,6 +57,27 @@ def registry_cpu_name():
         return "CPU"
 
 
+class _MemStatus(ctypes.Structure):
+    _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong)] + [
+        (n, ctypes.c_ulonglong) for n in ("ullTotalPhys", "ullAvailPhys", "ullTotalPageFile",
+                                          "ullAvailPageFile", "ullTotalVirtual", "ullAvailVirtual",
+                                          "ullAvailExtendedVirtual")]
+
+
+def pagefile_used_gb():
+    """Page file in use, estimated as committed memory beyond physical RAM in use: used when
+    psutil can't read the performance counter (disabled counters, Wine). 0 if unknown."""
+    try:
+        m = _MemStatus(dwLength=ctypes.sizeof(_MemStatus))
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)):
+            commit = m.ullTotalPageFile - m.ullAvailPageFile
+            phys = m.ullTotalPhys - m.ullAvailPhys
+            return round(max(0, commit - phys) / 2**30, 2)
+    except (AttributeError, OSError):
+        pass
+    return 0.0
+
+
 def power_plan():
     """Active Windows power plan name, e.g. 'Balanced' (shown where Linux showed the governor)."""
     try:
@@ -74,7 +98,6 @@ class Sampler(threading.Thread):
         self.lhm = Lhm(RUNTIME / "lhm")
         self.fps = PresentMonTail(RUNTIME / "presentmon" / "PresentMon.exe",
                                   DATA_DIR / "presentmon.log")
-        self.alerts = Alerts(self.lhm.gpu_static.get("vram_total_gb"))
         self.me = psutil.Process()
         self.fine = deque(maxlen=FINE_LEN)
         self.coarse = deque(maxlen=COARSE_LEN)
@@ -84,19 +107,29 @@ class Sampler(threading.Thread):
         self.subscribers = set()
         self.plan = power_plan()
         self._stop = threading.Event()
+        cpu_model = self.lhm.cpu_name or registry_cpu_name()
+        gpu = self.lhm.gpu_static
         self.static = {
-            "cpu_model": self.lhm.cpu_name or registry_cpu_name(),
+            "cpu_model": cpu_model,
+            "cpu_temp_label": self.lhm.cpu_temp_label,
             "cores_logical": psutil.cpu_count(),
             "cores_physical": psutil.cpu_count(logical=False),
             "ram_total_gb": round(psutil.virtual_memory().total / 2**30, 1),
-            "gpu": self.lhm.gpu_static,
+            "gpu": gpu,
             "started": time.time(),
             "interval": INTERVAL,
             "coarse_every": COARSE_EVERY,
             "platform": "windows",
             "elevated": is_admin(),
+            "elevated_hint": ELEVATED_HINT,
+            "has_cpu_power": True,
+            "swap_label": "Page file",
+            # GPU vendor None (no GPU found): the GeForce limits, as in alerts.py's fallback
+            "limits": limits.limits_for(cpu_model, None, gpu.get("vendor"), gpu.get("integrated", False),
+                                        gpu.get("has_hotspot", False), None),
             "sensor_error": self.lhm.error,
         }
+        self.alerts = Alerts(gpu.get("vram_total_gb"), self.static["limits"])
         psutil.cpu_percent(percpu=True)   # prime the counters
         self.me.cpu_percent()
 
@@ -114,7 +147,7 @@ class Sampler(threading.Thread):
         try:
             swap_gb = round(psutil.swap_memory().used / 2**30, 2)
         except (RuntimeError, OSError):   # fails if Windows performance counters are disabled
-            swap_gb = None
+            swap_gb = pagefile_used_gb()
         cpu = self.lhm.read_cpu()
         with self.me.oneshot():
             own_cpu = self.me.cpu_percent()
@@ -157,6 +190,7 @@ class Sampler(threading.Thread):
             "gpu_util": g.get("util"), "gpu_temp": g.get("temp"), "gpu_hotspot": g.get("hotspot"),
             "gpu_vram": g.get("vram_used_gb"), "gpu_power": g.get("power_w"),
             "gpu_clock": g.get("clock_core"),
+            "gpu_throttle": None,   # LHM reports no throttle reasons
             "ram_used": s["mem"]["used_gb"],
             "fps": s["game"].get("fps"),
             "ft_avg": s["game"].get("ft_avg"),
@@ -171,7 +205,7 @@ class Sampler(threading.Thread):
             vals = [r[k] for r in rows if r[k] is not None]
             if not vals:
                 out[k] = None
-            elif k in ("cpu_temp", "gpu_temp", "gpu_hotspot", "cpu_max_core", "ft_max"):
+            elif k in ("cpu_temp", "gpu_temp", "gpu_hotspot", "cpu_max_core", "gpu_throttle", "ft_max"):
                 out[k] = max(vals)        # keep peaks visible when zoomed out
             else:
                 out[k] = round(sum(vals) / len(vals), 2)
