@@ -10,9 +10,10 @@
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 
-APP_VER=2.1.0         # bump for each release you send out
-LINUX_VER=1.1.0       # Linux release whose dashboard page this build ships
+APP_VER=2.2.0         # bump for each release you send out
+LINUX_VER=1.2.0       # Linux release whose dashboard page this build ships
 SHARED=(static/index.html static/companion.png alerts.py phone.py limits.py)
+SHARED_DIRS=(static/themes static/fonts)   # theme art (.webp) and fonts (.woff2, OFL.txt)
 PY_VER=3.14.11
 LHM_VER=0.9.6
 PM_VER=2.6.1
@@ -84,6 +85,11 @@ for f in "${SHARED[@]}"; do
     [ -f "$SHARED_FROM/$f" ] || { echo "missing shared file $f in $SHARED_FROM"; exit 1; }
     cp "$SHARED_FROM/$f" "$OUT/app/$f"
 done
+for d in "${SHARED_DIRS[@]}"; do
+    [ -d "$SHARED_FROM/$d" ] || { echo "missing shared folder $d in $SHARED_FROM"; exit 1; }
+    cp -r "$SHARED_FROM/$d" "$OUT/app/$d"
+done
+printf '%s\n' "$APP_VER" > "$OUT/app/VERSION"   # shown in the page header (server.py)
 
 # python: embeddable distribution + wheels unpacked into Lib\site-packages
 PYDIR="$OUT/runtime/python"
@@ -115,6 +121,7 @@ sed 's/\r*$/\r/' windows/README.txt > "$OUT/README.txt"
 # licenses
 cp "$CACHE"/LICENSE-*.txt "$OUT/licenses/"
 cp "$PYDIR/LICENSE.txt" "$OUT/licenses/LICENSE-Python.txt"
+cp "$OUT/app/static/fonts/OFL.txt" "$OUT/licenses/LICENSE-theme-fonts-OFL.txt"
 for d in "$SITE"/*.dist-info; do
     name=$(basename "$d" .dist-info)
     for l in "$d"/LICENSE* "$d"/licenses/*; do
@@ -125,7 +132,8 @@ done
 # sanity checks
 for f in python.exe pythonw.exe "python$PYTAG.zip"; do [ -f "$PYDIR/$f" ] || { echo "missing $f"; exit 1; }; done
 for f in "$SITE/_cffi_backend.cp$PYTAG-win_amd64.pyd" "$SITE/pythonnet/runtime/Python.Runtime.dll" \
-         "$SITE/psutil" "$SITE/webview" "$SITE/segno" "$OUT/app/phone.py" "$OUT/runtime/lhm/LibreHardwareMonitorLib.dll" \
+         "$SITE/psutil" "$SITE/webview" "$SITE/segno" "$OUT/app/phone.py" "$OUT/app/VERSION" \
+         "$OUT/app/static/themes/lcars.webp" "$OUT/app/static/fonts/rajdhani-600.woff2" "$OUT/runtime/lhm/LibreHardwareMonitorLib.dll" \
          "$SITE"/webview/lib/runtimes/{win-arm64,win-x64,win-x86}/native/WebView2Loader.dll; do
     [ -e "$f" ] || { echo "missing $f"; exit 1; }
 done

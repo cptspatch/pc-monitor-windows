@@ -6,10 +6,36 @@ Windows port of `../pc-dashboard` (the Linux version), built for a PC with an AM
 AMD Radeon GPU. Same dashboard page and alerts. Sensors and FPS come from bundled tools,
 and it ships as one self-contained installer: nothing else for the user to install.
 
+**Download:** [PC-Monitor-Setup.exe](https://github.com/cptspatch/pc-monitor-windows/releases/latest/download/PC-Monitor-Setup.exe)
+(newest release). Run it once; it upgrades an existing install in place.
+
+![PC Monitor in the LCARS theme, AMD Ryzen + Radeon](docs/screenshots/lcars.png)
+
+## Themes
+24 looks, picked from **Theme** at the top right and remembered. Every theme is a pure
+reskin: the panels never move. The version you're running shows after the title.
+
+![All 24 themes](docs/screenshots/all-themes.png)
+
+| Midnight | Daylight | GTA 6 Vice City |
+|---|---|---|
+| ![Midnight](docs/screenshots/midnight.png) | ![Daylight](docs/screenshots/daylight.png) | ![Vice City](docs/screenshots/vicecity.png) |
+
+- **Originals:** Neon HUD, Hyperspace
+- **Standard:** Midnight, Daylight, Slate Mono, OLED Black, High Contrast
+- **Popular palettes:** Catppuccin Mocha, Tokyo Night, Nord, Gruvbox Dark
+- **Franchise:** LCARS, Mass Effect, WoW Quest Log, FFXIV Aether
+- **Games:** Counter-Strike, V Rising, Cyberpunk 2077, GTA 6 Vice City
+- **Crew:** Crimson, Teal, Gold, Violet, Ice Blue
+
+Fan themes, not affiliated with or endorsed by the games' makers. Screenshots show
+made-up data from an AMD Ryzen 7 7800X3D + Radeon RX 7800 XT. Themes are made in the Linux
+repo (see below).
+
 ## Shared with the Linux edition
 
-Linux is the main edition. The dashboard page (`static/index.html`, `static/companion.png`),
-`alerts.py`, `limits.py` and `phone.py` are written once, in
+Linux is the main edition. The dashboard page (`static/index.html`, `static/companion.png`,
+the theme art in `static/themes/` and fonts in `static/fonts/`), `alerts.py`, `limits.py` and `phone.py` are written once, in
 [pc-monitor-linux](https://github.com/cptspatch/pc-monitor-linux), and **this repo keeps no
 copies**: `build.sh` downloads the Linux release named by `LINUX_VER` and copies them into
 the package. Change them there, release Linux, then raise `LINUX_VER` here.
@@ -80,8 +106,9 @@ Wine prefix, `.build-cache/wine`. The user's instructions are in `windows/README
 
     C:\Program Files\PC Monitor\   (staged in dist/PC-Monitor/)
       README.txt, unins000.exe
-      app/        server.py sensors.py presentmon.py app.py launch.pyw
-                  + from Linux: alerts.py limits.py phone.py static/
+      app/        server.py sensors.py presentmon.py app.py launch.pyw VERSION (from APP_VER)
+                  + from Linux: alerts.py limits.py phone.py
+                    static/ (index.html companion.png themes/ fonts/)
       runtime/    python/ (embeddable 3.14 + site-packages; python314._pth adds ..\..\app)
                   lhm/ (LibreHardwareMonitorLib + deps)  presentmon/PresentMon.exe
                   pawnio/PawnIO_setup.exe  pcmonitor.ico

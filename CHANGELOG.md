@@ -4,6 +4,19 @@
 
 Nothing yet.
 
+## 2.2.0 (2026-12-20)
+
+**Dashboard from Linux 1.2.0: 24 themes.** Pick one in the Theme list or step through them
+with ‹ ›. Some have their own art at the bottom right; click it to change her look. The
+app's version now shows in the header ("v2.2.0").
+
+Data service (`server.py`): serves `/themes/<file>` and `/fonts/<file>` (one plain file
+name, 404 otherwise), and `/api/static` has `version`. build.sh copies Linux
+`static/themes/` and `static/fonts/` into the package and writes `app/VERSION` from
+`APP_VER`. The fonts' license (SIL OFL) goes into `licenses/`. Passes the Linux
+`tools/check_api.py`. README: screenshots of the themes with simulated AMD data
+(`docs/screenshots/`).
+
 ## 2.1.0 (2026-12-20)
 
 **Dashboard from Linux 1.1.0.** The page, alerts, limits and phone code now come from the
@@ -20,7 +33,8 @@ Data service (`server.py`, `sensors.py`): `/api/static` has `cpu_temp_label`,
 `has_cpu_power`, `swap_label`, `elevated_hint`, `limits`, and in `gpu`: lower-case
 `vendor`, `integrated`, `has_hotspot`, `has_throttle`. Samples send `gpu.throttle` and
 `gpu.pstate` as null; rows have `gpu_throttle` (null). Passes the Linux
-`tools/check_api.py`.
+`tools/check_api.py`. README: screenshots of the themes with simulated AMD data
+(`docs/screenshots/`).
 
 ## 2.0.0 (2026-12-20)
 
