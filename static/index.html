@@ -1,0 +1,1107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PC monitor</title>
+<script>document.documentElement.dataset.theme = new URLSearchParams(location.search).get("theme") || localStorage.getItem("pcmon.theme") || "hud";</script>
+<style>
+  :root {
+    color-scheme: dark;
+    --page: #07111b;
+    --panel: #0f1d2b;
+    --panel-2: #0b1824;
+    --text-primary: #eef7ff;
+    --text-secondary: #8fb3c9;
+    --heading: #8be3ff;
+    --grid: #17293a;
+    --axis: #2b4a60;
+    --edge: rgba(60,200,240,0.35);
+    --edge-strong: rgba(60,200,240,0.8);
+    --series-1: #3cc8f0;   /* cyan: GPU */
+    --series-2: #ff5c8a;   /* pink: CPU */
+    --series-3: #c8e04a;   /* lime: CPU busiest thread */
+    --good: #3ddc84;
+    --warning: #fbb315;
+    --serious: #f18a59;
+    --critical: #ff4d4d;
+    --font: "Fira Sans Condensed", "Fira Sans", system-ui, sans-serif;
+    --font-display: var(--font);
+    --font-value: var(--font);
+    --deco: #3cc8f0;                 /* gauge decoration lines */
+    --gauge-fill: rgba(11,24,36,.9);
+  }
+  /* ===== Hyperspace: original space-opera theme (starfield, cockpit targeting computer, holograms) */
+  html[data-theme="hyperspace"] {
+    --page: #02030a;
+    --panel: #0a0c12;
+    --panel-2: #07090e;
+    --text-primary: #f4f1e4;
+    --text-secondary: #a9a48c;
+    --heading: #ffd84a;
+    --grid: #1b1a14;
+    --axis: #3d3a2a;
+    --edge: rgba(255,200,60,0.28);
+    --edge-strong: rgba(255,200,60,0.85);
+    --series-1: #4db8ff;   /* hologram blue: GPU */
+    --series-2: #ff9f1c;   /* amber: CPU */
+    --series-3: #b8f070;   /* saber green: CPU busiest thread */
+    --font: "Fira Sans Condensed", "Fira Sans", system-ui, sans-serif;
+    --font-display: "DejaVu Sans", "Fira Sans", sans-serif;
+    --font-value: "Hack", "DejaVu Sans Mono", monospace;
+    --deco: #ffc83c;
+    --gauge-fill: rgba(8,10,8,.92);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; color: var(--text-primary); font: 15px/1.4 var(--font);
+    background:
+      radial-gradient(ellipse at 50% 20%, rgba(60,200,240,0.08), transparent 60%),
+      linear-gradient(rgba(60,200,240,0.045) 1px, transparent 1px) 0 0 / 40px 40px,
+      linear-gradient(90deg, rgba(60,200,240,0.045) 1px, transparent 1px) 0 0 / 40px 40px,
+      var(--page);
+    height: 100vh; overflow: hidden; display: flex; flex-direction: column;
+  }
+
+  /* ---------- header */
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding: clamp(8px, 1.4vh, 18px) 24px 4px; flex: none; }
+  .brand { display: flex; align-items: center; gap: 14px; }
+  .logo-a { stop-color: var(--series-1); } .logo-b { stop-color: var(--series-2); } .logo-dot { fill: var(--series-1); }
+  html[data-theme="hyperspace"] .logo-a { stop-color: var(--heading); }
+  html[data-theme="hyperspace"] .logo-dot { fill: var(--heading); }
+  .brand svg { width: clamp(36px, 5vh, 52px); height: clamp(36px, 5vh, 52px); filter: drop-shadow(0 0 6px rgba(60,200,240,.5)); }
+  header h1 { font-size: clamp(20px, 2.7vh, 28px); font-weight: 700; margin: 0; letter-spacing: .5px; line-height: 1.1; }
+  header h1 span { color: var(--series-1); text-shadow: 0 0 12px rgba(60,200,240,.45); }
+  .muted { color: var(--text-secondary); }
+  #hw { font-size: 15px; }
+  .spacer { flex: 1; }
+  .hdr-right { display: grid; justify-items: end; gap: 6px; }
+  .hdr-right .muted { font-size: 14px; text-align: right; }
+  .controls { display: flex; gap: 8px; align-items: center; }
+  .ranges { display: flex; gap: 8px; }
+  .ranges button, .conn, .hdr-btn {
+    background: rgba(15,29,43,.85); border: 1px solid var(--edge); color: var(--text-secondary);
+    font: inherit; font-size: 15px; padding: 4px 14px; border-radius: 6px; cursor: pointer;
+  }
+  .ranges button[aria-pressed="true"] { color: var(--text-primary); border-color: var(--series-2); box-shadow: 0 0 10px rgba(255,92,138,.35), inset 0 0 8px rgba(255,92,138,.15); }
+  .conn { cursor: default; display: inline-flex; align-items: center; gap: 6px; border-color: rgba(61,220,132,.6); color: var(--text-primary); }
+  .conn::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--good); box-shadow: 0 0 6px var(--good); }
+  .conn.down { border-color: var(--critical); }
+  .conn.down::before { background: var(--critical); box-shadow: 0 0 6px var(--critical); }
+
+  main {
+    flex: 1; min-height: 0; padding: 8px 24px clamp(8px, 1.4vh, 18px);
+    display: grid; grid-template-rows: minmax(0, 34fr) minmax(0, 43fr) minmax(0, 23fr); gap: clamp(8px, 1.3vh, 16px);
+  }
+
+  /* ---------- panels with corner brackets */
+  .panel {
+    position: relative; background: linear-gradient(180deg, rgba(18,36,52,.92), rgba(11,24,36,.92));
+    border: 1px solid var(--edge); border-radius: 8px;
+    box-shadow: 0 0 14px rgba(60,200,240,.08);
+    contain: paint;
+  }
+  .panel::before, .panel::after {
+    content: ""; position: absolute; width: 14px; height: 14px; pointer-events: none;
+    border: 2px solid var(--edge-strong);
+  }
+  .panel::before { top: -1px; left: -1px; border-right: 0; border-bottom: 0; border-top-left-radius: 8px; }
+  .panel::after { bottom: -1px; right: -1px; border-left: 0; border-top: 0; border-bottom-right-radius: 8px; }
+
+  /* ---------- hero: tiles | gauge | tiles */
+  .hero { display: grid; grid-template-columns: 1fr auto 1fr; gap: clamp(8px, 1.3vh, 16px); min-height: 0; }
+  .tilegrid { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: clamp(8px, 1.3vh, 12px); min-height: 0; }
+  .tile {
+    padding: clamp(5px, 1vh, 12px) 14px; display: grid; grid-template-rows: auto 1fr auto auto; align-items: center;
+    gap: clamp(2px, .5vh, 6px); min-width: 0; min-height: 0; overflow: hidden;
+  }
+  .tile .label { color: var(--heading); font-size: clamp(13px, 1.7vh, 17px); font-weight: 600; letter-spacing: .3px; white-space: nowrap; }
+  .tile .value { font-size: clamp(20px, min(3.9vh, 2.3vw), 40px); font-weight: 700; line-height: 1.05; text-shadow: 0 0 10px rgba(238,247,255,.18); white-space: nowrap; }
+  .tile .value small { font-size: .55em; font-weight: 500; color: var(--text-secondary); text-shadow: none; }
+  .tile .value .status { font-size: .75em; }
+  .tile .sub { color: var(--text-secondary); font-size: clamp(11px, 1.35vh, 14px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .meter { height: 8px; border-radius: 4px; background: rgba(60,200,240,0.14); overflow: hidden; }
+  .meter > div { height: 100%; border-radius: 4px; background: var(--series-1); box-shadow: 0 0 8px rgba(60,200,240,.6); }
+  .meter.cpu { background: rgba(255,92,138,0.14); } .meter.cpu > div { background: var(--series-2); box-shadow: 0 0 8px rgba(255,92,138,.6); }
+  .meter.warning { background: rgba(251,179,21,0.18); } .meter.warning > div { background: var(--warning); box-shadow: 0 0 8px rgba(251,179,21,.6); }
+  .meter.critical { background: rgba(255,77,77,0.2); } .meter.critical > div { background: var(--critical); box-shadow: 0 0 8px rgba(255,77,77,.6); }
+  .status { font-weight: 600; display: inline-flex; gap: 4px; align-items: center; }
+  .status.good { color: var(--good); } .status.warning { color: var(--warning); }
+  .status.serious { color: var(--serious); } .status.critical { color: var(--critical); }
+
+  .gauge-wrap { min-height: 0; height: 100%; display: flex; align-items: center; justify-content: center; }
+  #gauge { width: 100%; height: 100%; display: block; overflow: visible; }
+  #gauge text { font-family: var(--font); fill: var(--text-primary); }
+  #gauge .big { font-family: var(--font-value); }
+  html[data-theme="hyperspace"] #gauge .big { font-size: 60px; fill: var(--heading); }
+  html[data-theme="hyperspace"] #gauge .hd, html[data-theme="hyperspace"] #gauge .lbl { font-family: var(--font-value); font-size: 15px; }
+  html[data-theme="hyperspace"] #gauge .lbl { font-size: 13px; }
+  #gauge .lbl { fill: var(--text-secondary); font-size: 15px; letter-spacing: .5px; }
+  #gauge .hd { fill: var(--heading); font-size: 20px; font-weight: 600; letter-spacing: .5px; }
+
+  /* ---------- charts */
+  .charts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: clamp(8px, 1.3vh, 12px); min-height: 0; }
+  .card { padding: clamp(5px, 1vh, 12px) 14px 4px; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  .card h2 { font-size: clamp(14px, 1.8vh, 18px); font-weight: 600; margin: 0 0 2px; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card .legend { display: flex; flex-wrap: wrap; gap: 2px 14px; color: var(--text-secondary); font-size: clamp(11px, 1.3vh, 13px); margin-bottom: 2px; }
+  .key { display: inline-flex; align-items: center; gap: 6px; }
+  .key i { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
+  .key i.block { height: 8px; width: 8px; border-radius: 2px; }
+  .plot { position: relative; flex: 1; min-height: 40px; }
+  .plot canvas { position: absolute; inset: 0; width: 100%; height: 100%; will-change: transform; }
+
+  .bottom { display: grid; grid-template-columns: minmax(0, 1fr) minmax(250px, 320px) auto; gap: clamp(8px, 1.3vh, 12px); min-height: 0; }
+  #cores-card h2 span { font-size: 14px; font-weight: 400; color: var(--text-secondary); }
+
+  /* ---------- alerts */
+  #alert-banner {
+    display: none; margin: 6px 24px 0; padding: 10px 16px; border-radius: 8px; flex-wrap: wrap; align-items: center; gap: 6px 22px;
+    border: 1px solid var(--warning); background: rgba(251,179,21,.08); font-size: 18px; font-weight: 600;
+  }
+  #alert-banner.show { display: flex; }
+  #alert-banner.critical { border-color: var(--critical); background: rgba(255,77,77,.1); box-shadow: 0 0 16px rgba(255,77,77,.35); }
+  #alert-banner.flash { animation: flash .5s ease-in-out 4; }
+  @keyframes flash { 50% { background: rgba(255,77,77,.4); } }
+  .alerts-panel { padding: clamp(6px, 1vh, 14px) 14px; display: grid; gap: clamp(3px, .8vh, 10px); align-content: start; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+  .alerts-panel h2 { font-size: clamp(14px, 1.8vh, 18px); margin: 0; color: var(--heading); }
+  .ap-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .ap-head > span { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
+  html[data-theme="hyperspace"] .alerts-panel select, html[data-theme="hyperspace"] .alerts-panel button { letter-spacing: 0; font-size: 12px; padding: 3px 6px; }
+  .alerts-panel select, .alerts-panel button {
+    background: var(--panel-2); color: var(--text-primary); border: 1px solid var(--edge); border-radius: 6px;
+    font: inherit; font-size: 14px; padding: 3px 8px; cursor: pointer;
+  }
+  .alerts-panel .small { font-size: 13px; color: var(--text-secondary); text-transform: uppercase; letter-spacing: .6px; }
+  .checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px 0; font-size: clamp(12px, 1.35vh, 14px); }
+  .checks li { display: flex; justify-content: space-between; gap: 10px; color: var(--text-secondary); }
+
+  /* ---------- companion */
+  .companion { position: relative; overflow: hidden; min-height: 0; min-width: 300px; }
+  .bubble {
+    position: absolute; top: 16px; left: 16px; max-width: 47%; z-index: 1;
+    border: 1px solid var(--edge-strong); border-radius: 10px; padding: 10px 14px;
+    background: rgba(11,24,36,.95); font-size: clamp(13px, 1.6vh, 17px); font-weight: 600; letter-spacing: .3px;
+    box-shadow: 0 0 12px rgba(60,200,240,.25);
+  }
+  .bubble::after {   /* tail pointing at her raised hand */
+    content: ""; position: absolute; right: -8px; top: 60%; width: 14px; height: 14px;
+    background: rgba(11,24,36,.95); border: 1px solid var(--edge-strong); border-left: 0; border-bottom: 0;
+    transform: rotate(45deg);
+  }
+  #companion-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; object-position: right bottom; filter: drop-shadow(0 0 10px rgba(60,200,240,.2)); }
+  .companion.noimg { padding: 16px; min-width: 0; }
+  .companion.noimg .bubble { position: static; max-width: none; }
+  .companion.noimg .bubble::after { display: none; }
+
+  .tip { position: fixed; pointer-events: none; background: #0b1824; border: 1px solid var(--edge-strong); border-radius: 8px; padding: 8px 10px; font-size: 13px; z-index: 10; display: none; min-width: 150px; box-shadow: 0 0 14px rgba(60,200,240,.25); }
+  .tip .row { display: flex; justify-content: space-between; gap: 16px; align-items: center; }
+  .tip .row b { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .tip .t { color: var(--text-secondary); margin-bottom: 4px; }
+
+  dialog#table-view { width: min(1400px, 92vw); max-height: 85vh; padding: 14px 18px; color: var(--text-primary); background: var(--panel); }
+  dialog#table-view::backdrop { background: rgba(3,8,14,.7); }
+  dialog .dlg-head { display: flex; justify-content: space-between; align-items: center; font-weight: 600; color: var(--heading); }
+  dialog button, .hdr-btn { cursor: pointer; }
+  dialog button { background: var(--panel-2); color: var(--text-primary); border: 1px solid var(--edge); border-radius: 6px; font: inherit; padding: 3px 10px; }
+  table { border-collapse: collapse; width: 100%; margin-top: 10px; font-size: 13px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 3px 8px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--text-secondary); font-weight: 600; }
+
+  /* ----- Hyperspace theme rules */
+  #stars { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: -1; display: none; pointer-events: none; }
+  html[data-theme="hyperspace"] #stars { display: block; }
+  html[data-theme="hyperspace"] body { background: var(--page); }
+  html[data-theme="hyperspace"] header h1 { font-family: var(--font-display); font-weight: 800; letter-spacing: .14em; color: var(--heading); text-shadow: 0 0 14px rgba(255,216,74,.35); }
+  html[data-theme="hyperspace"] header h1 span { color: var(--text-primary); text-shadow: none; font-weight: 400; letter-spacing: .08em; font-size: .62em; }
+  html[data-theme="hyperspace"] .panel {
+    border-radius: 0; background: rgba(10,12,18,.84); box-shadow: none;
+    clip-path: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px);
+  }
+  html[data-theme="hyperspace"] .panel::before, html[data-theme="hyperspace"] .panel::after {
+    border: 0; border-radius: 0; height: 2px; width: 45%;
+  }
+  html[data-theme="hyperspace"] .panel::before { top: 0; left: 14px; background: linear-gradient(90deg, var(--edge-strong), transparent); }
+  html[data-theme="hyperspace"] .panel::after { bottom: 0; right: 14px; background: linear-gradient(270deg, var(--edge-strong), transparent); }
+  html[data-theme="hyperspace"] .tile .label, html[data-theme="hyperspace"] .card h2,
+  html[data-theme="hyperspace"] .alerts-panel h2 {
+    font-family: var(--font-display); text-transform: uppercase; letter-spacing: .12em; font-size: clamp(11px, 1.45vh, 15px); font-weight: 700;
+  }
+  html[data-theme="hyperspace"] .card h2 { color: var(--heading); }
+  html[data-theme="hyperspace"] .tile .value { font-family: var(--font-value); font-weight: 700; letter-spacing: -.02em; text-shadow: 0 0 8px rgba(255,216,74,.25); }
+  html[data-theme="hyperspace"] .meter { border-radius: 0; position: relative; }
+  html[data-theme="hyperspace"] .meter > div { border-radius: 0; }
+  html[data-theme="hyperspace"] .meter::after {   /* segmented instrument bar */
+    content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 7px, var(--panel) 7px 9px);
+  }
+  html[data-theme="hyperspace"] .ranges button, html[data-theme="hyperspace"] .conn, html[data-theme="hyperspace"] .hdr-btn,
+  html[data-theme="hyperspace"] .alerts-panel select, html[data-theme="hyperspace"] .alerts-panel button { border-radius: 0; text-transform: uppercase; letter-spacing: .06em; font-size: 13px; }
+  html[data-theme="hyperspace"] .ranges button[aria-pressed="true"] { border-color: var(--heading); box-shadow: 0 0 10px rgba(255,216,74,.35), inset 0 0 8px rgba(255,216,74,.15); }
+  html[data-theme="hyperspace"] .bubble, html[data-theme="hyperspace"] .bubble::after {   /* incoming hologram transmission */
+    background: rgba(18,52,96,.55); border-color: rgba(77,184,255,.9);
+  }
+  html[data-theme="hyperspace"] .bubble {
+    border-radius: 0; color: #cfeaff; font-family: var(--font-value); font-weight: 400; font-size: clamp(12px, 1.45vh, 15px);
+    background-image: repeating-linear-gradient(0deg, rgba(77,184,255,.10) 0 1px, transparent 1px 3px);
+    box-shadow: 0 0 16px rgba(77,184,255,.35); text-shadow: 0 0 6px rgba(77,184,255,.6);
+  }
+  html[data-theme="hyperspace"] .bubble::before { content: "INCOMING TRANSMISSION"; display: block; font-size: .75em; letter-spacing: .2em; color: #7fc8ff; margin-bottom: 4px; }
+  #droids { display: none; position: absolute; inset: 6px 0 0 0; width: 100%; height: calc(100% - 6px); --droid-eye: #4db8ff; }
+  html[data-theme="hyperspace"] #droids { display: block; }
+  html[data-theme="hyperspace"] #companion-img, html[data-theme="hyperspace"] .bubble { display: none; }
+  html[data-theme="hyperspace"] .tip { border-radius: 0; font-family: var(--font-value); font-size: 12px; }
+  .theme-pick { min-width: 9.5em; background: rgba(15,29,43,.85); border: 1px solid var(--edge); color: var(--text-primary); font: inherit; font-size: 14px; padding: 4px 8px; border-radius: 6px; cursor: pointer; }
+  html[data-theme="hyperspace"] .theme-pick { background: var(--panel-2); border-radius: 0; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; }
+
+  @media (max-height: 650px), (max-width: 1000px) {
+    body { height: auto; overflow: auto; }
+    main { grid-template-rows: none; }
+    .hero, .bottom { grid-template-columns: 1fr; }
+    .tilegrid { grid-template-rows: none; }
+    .gauge-wrap { height: 380px; }
+    .charts { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); grid-template-rows: none; }
+    .plot { flex: none; height: 180px; }
+    .companion { height: 260px; }
+  }
+</style>
+</head>
+<body>
+<canvas id="stars" aria-hidden="true"></canvas>
+<header>
+  <div class="brand">
+    <!-- original emblem: hexagonal reticle -->
+    <svg viewBox="0 0 64 64" aria-hidden="true">
+      <defs><linearGradient id="lg-logo" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" class="logo-a"/><stop offset="1" class="logo-b"/></linearGradient></defs>
+      <polygon points="32,3 57,17.5 57,46.5 32,61 7,46.5 7,17.5" fill="#0f1d2b" stroke="url(#lg-logo)" stroke-width="3"/>
+      <circle cx="32" cy="32" r="14" fill="none" stroke="url(#lg-logo)" stroke-width="3"/>
+      <circle cx="32" cy="32" r="4" class="logo-dot"/>
+      <path d="M32 10v10M32 44v10M13 21l9 5M42 38l9 5M13 43l9-5M42 26l9-5" stroke="url(#lg-logo)" stroke-width="3" stroke-linecap="round"/>
+    </svg>
+    <div>
+      <h1>PC MONITOR <span id="title-sub">// TELEMETRY OVERLAY</span></h1>
+      <div class="muted" id="hw">…</div>
+    </div>
+  </div>
+  <span class="spacer"></span>
+  <div class="hdr-right">
+    <div class="muted"><span id="session"></span><br><span id="overhead" title="CPU % is of one core">Dashboard backend: …</span></div>
+    <div class="controls">
+      <label class="muted" for="theme-select">Theme</label>
+      <select class="theme-pick" id="theme-select" title="Change the look">
+        <option value="hud">Neon HUD</option>
+        <option value="hyperspace">Hyperspace</option>
+      </select>
+      <div class="ranges" role="group" aria-label="Time range">
+        <button data-range="300" aria-pressed="true">5 min</button>
+        <button data-range="900" aria-pressed="false">15 min</button>
+        <button data-range="3600" aria-pressed="false">1 h</button>
+        <button data-range="session" aria-pressed="false">Session</button>
+      </div>
+      <button class="hdr-btn" id="open-table" title="Show the recent readings as a table">Data</button>
+      <span class="conn" id="conn">Live</span>
+    </div>
+  </div>
+</header>
+<div id="alert-banner" role="alert"></div>
+
+<main>
+  <section class="hero">
+    <div class="tilegrid" id="tiles-gpu"></div>
+    <div class="gauge-wrap"><svg id="gauge" viewBox="0 0 600 440" role="img" aria-label="FPS, GPU and CPU temperature, GPU power"></svg></div>
+    <div class="tilegrid" id="tiles-cpu"></div>
+  </section>
+
+  <section class="charts">
+    <div class="card panel"><h2>FPS</h2><div class="legend" id="lg-fps"></div><div class="plot" id="c-fps"></div></div>
+    <div class="card panel"><h2>Frametime (ms)</h2><div class="legend" id="lg-ft"></div><div class="plot" id="c-ft"></div></div>
+    <div class="card panel"><h2>Usage (%)</h2><div class="legend" id="lg-usage"></div><div class="plot" id="c-usage"></div></div>
+    <div class="card panel"><h2>Temperatures (°C)</h2><div class="legend" id="lg-temp"></div><div class="plot" id="c-temp"></div></div>
+    <div class="card panel"><h2>Power (W)</h2><div class="legend" id="lg-power"></div><div class="plot" id="c-power"></div></div>
+    <div class="card panel"><h2>Clocks (MHz)</h2><div class="legend" id="lg-clock"></div><div class="plot" id="c-clock"></div></div>
+    <div class="card panel"><h2>VRAM used (GB)</h2><div class="legend" id="lg-vram"></div><div class="plot" id="c-vram"></div></div>
+    <div class="card panel"><h2>RAM used (GB)</h2><div class="legend" id="lg-ram"></div><div class="plot" id="c-ram"></div></div>
+  </section>
+
+  <section class="bottom">
+    <div class="card panel" id="cores-card"><h2>CPU threads, now (%) <span id="lg-cores"></span></h2><div class="plot" id="c-cores"></div></div>
+    <div class="panel alerts-panel">
+      <div class="ap-head"><h2>Alerts</h2>
+        <span><label class="muted">Sound
+          <select id="sound-mode">
+            <option value="critical">Critical only</option>
+            <option value="all">All alerts</option>
+            <option value="off">Off</option>
+          </select></label>
+        <button id="test-alert" title="Shows a sample alert and plays its sound">Test</button></span>
+      </div>
+      <ul class="checks" id="checks"></ul>
+      <div class="small">Recent alerts</div>
+      <ul class="checks" id="alert-log"><li>None this session</li></ul>
+    </div>
+    <div class="panel companion" id="companion">
+      <div class="bubble" id="bubble">Connecting…</div>
+      <svg id="droids" viewBox="0 0 600 260" preserveAspectRatio="xMidYMax meet" role="img" aria-label="Droids: all systems stable">
+        <defs>
+          <linearGradient id="dm-metal" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d4d8de"/><stop offset=".55" stop-color="#8d939c"/><stop offset="1" stop-color="#5a5f68"/></linearGradient>
+          <linearGradient id="dm-dark" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4d535c"/><stop offset="1" stop-color="#23272d"/></linearGradient>
+          <radialGradient id="dm-orb" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#e3e6ea"/><stop offset=".45" stop-color="#8b919a"/><stop offset="1" stop-color="#2c3037"/></radialGradient>
+          <filter id="dm-glow" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="3"/></filter>
+          <linearGradient id="dm-beam" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="var(--droid-eye)" stop-opacity=".35"/><stop offset="1" stop-color="var(--droid-eye)" stop-opacity="0"/></linearGradient>
+        </defs>
+        <!-- hangar floor -->
+        <g stroke="rgba(255,200,60,.22)" stroke-width="1" fill="none">
+          <path d="M0 236 H600"/><path d="M0 248 H600"/>
+          <path d="M300 236 L250 260 M300 236 L350 260 M300 236 L150 260 M300 236 L450 260 M300 236 L40 260 M300 236 L560 260"/>
+        </g>
+        <ellipse cx="400" cy="238" rx="72" ry="7" fill="rgba(0,0,0,.55)"/>
+        <ellipse cx="190" cy="238" rx="34" ry="5" fill="rgba(0,0,0,.45)"/>
+
+        <!-- scout drone: hovering orb with lens, scanning its partner -->
+        <path d="M206 108 L372 80 L372 104 Z" fill="url(#dm-beam)"/>
+        <ellipse cx="190" cy="152" rx="16" ry="5" fill="#4db8ff" opacity=".45" filter="url(#dm-glow)"/>
+        <path d="M181 145 h18 l-3 6 h-12 z" fill="url(#dm-dark)"/>
+        <g stroke="#9aa0a8" stroke-width="2" stroke-linecap="round"><path d="M176 82 L164 54"/><path d="M188 77 L192 46"/></g>
+        <circle cx="164" cy="54" r="2.5" fill="var(--droid-eye)"/><circle cx="192" cy="46" r="2.5" fill="#d9822b"/>
+        <path d="M156 104 l-12 -6 v18 z M224 104 l12 -6 v18 z" fill="url(#dm-dark)"/>
+        <circle cx="190" cy="110" r="36" fill="url(#dm-orb)"/>
+        <path d="M154 112 Q190 126 226 112" stroke="#3a3f46" stroke-width="5" fill="none"/>
+        <path d="M160 94 Q190 84 220 94" stroke="#d9822b" stroke-width="2" fill="none" opacity=".8"/>
+        <circle cx="202" cy="106" r="14" fill="#1a1d22" stroke="#5b616a" stroke-width="2"/>
+        <circle cx="202" cy="106" r="9" fill="var(--droid-eye)" filter="url(#dm-glow)" opacity=".9"/>
+        <circle cx="202" cy="106" r="6" fill="var(--droid-eye)"/>
+        <circle cx="199" cy="103" r="2" fill="#fff" opacity=".8"/>
+
+        <!-- maintenance droid: treads, boxy torso, visor eye, tool arms -->
+        <g fill="url(#dm-dark)">
+          <rect x="342" y="204" width="44" height="32" rx="9"/><rect x="414" y="204" width="44" height="32" rx="9"/>
+        </g>
+        <g fill="#15181c"><circle cx="354" cy="226" r="5"/><circle cx="374" cy="226" r="5"/><circle cx="426" cy="226" r="5"/><circle cx="446" cy="226" r="5"/></g>
+        <rect x="352" y="194" width="96" height="14" rx="3" fill="#3a3f46"/>
+        <path d="M360 196 L440 196 L454 120 L346 120 Z" fill="url(#dm-metal)" stroke="#4a4f57" stroke-width="1.5"/>
+        <rect x="346" y="120" width="108" height="8" fill="#d9822b"/>
+        <g stroke="#5a5f68" stroke-width="1.5" fill="none">
+          <rect x="368" y="138" width="30" height="40" rx="2"/><path d="M410 142 h28 M410 150 h28 M410 158 h28 M410 166 h22"/>
+        </g>
+        <circle cx="383" cy="158" r="5" fill="var(--droid-eye)"/>
+        <circle cx="383" cy="158" r="7" fill="var(--droid-eye)" opacity=".5" filter="url(#dm-glow)"/>
+        <rect x="391" y="102" width="18" height="18" fill="url(#dm-dark)"/>
+        <g stroke="#9aa0a8" stroke-width="2" stroke-linecap="round"><path d="M426 70 L440 38"/></g>
+        <circle cx="440" cy="38" r="3" fill="var(--droid-eye)"/>
+        <rect x="366" y="68" width="68" height="38" rx="7" fill="url(#dm-metal)" stroke="#4a4f57" stroke-width="1.5"/>
+        <rect x="374" y="80" width="52" height="14" rx="5" fill="#111418"/>
+        <rect x="379" y="84" width="42" height="6" rx="3" fill="var(--droid-eye)" filter="url(#dm-glow)"/>
+        <rect x="379" y="84" width="42" height="6" rx="3" fill="var(--droid-eye)"/>
+        <path d="M366 74 h-6 v20 h6 M434 74 h6 v20 h-6" fill="none" stroke="#5a5f68" stroke-width="2"/>
+        <!-- left arm with wrench, right arm raised with scanner -->
+        <g stroke="url(#dm-dark)" stroke-width="9" stroke-linecap="round" fill="none">
+          <path d="M350 132 L326 162 L334 190"/><path d="M450 132 L478 150 L492 120"/>
+        </g>
+        <g fill="#6d737c"><circle cx="350" cy="132" r="7"/><circle cx="326" cy="162" r="6"/><circle cx="450" cy="132" r="7"/><circle cx="478" cy="150" r="6"/></g>
+        <path d="M334 190 l-4 16 M330 206 l-6 -4 M330 206 l6 -4" stroke="#b9bec5" stroke-width="4" stroke-linecap="round"/>
+        <rect x="486" y="102" width="14" height="20" rx="3" fill="#3a3f46"/>
+        <rect x="489" y="106" width="8" height="6" rx="1" fill="var(--droid-eye)"/>
+      </svg>
+      <img id="companion-img" src="/companion" alt="" onerror="this.remove(); $('companion').classList.add('noimg'); fitLayout()">
+    </div>
+  </section>
+
+</main>
+<dialog class="panel" id="table-view">
+  <div class="dlg-head"><span>Data table: most recent 60 rows in the selected range</span><button id="close-table">Close</button></div>
+  <div id="table-wrap"></div>
+</dialog>
+<div class="tip" id="tip"></div>
+
+<script>
+"use strict";
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const C = {};   // current theme's colours, re-read whenever the theme changes
+function loadColors() {
+  Object.assign(C, {
+    panel: css("--panel"), text: css("--text-primary"), text2: css("--text-secondary"),
+    grid: css("--grid"), axis: css("--axis"),
+    s1: css("--series-1"), s2: css("--series-2"), s3: css("--series-3"),
+    good: css("--good"), warning: css("--warning"), serious: css("--serious"), critical: css("--critical"),
+    font: css("--font-value"), deco: css("--deco"), gaugeFill: css("--gauge-fill"),
+  });
+}
+loadColors();
+const hexA = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
+const $ = id => document.getElementById(id);
+const fmtTime = t => new Date(t * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", second: "2-digit"});
+const fmtHM = t => new Date(t * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+const num = (v, d = 0) => v == null ? "–" : Number(v).toLocaleString(undefined, {minimumFractionDigits: d, maximumFractionDigits: d});
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+
+// ------------------------------------------------------------------ state
+let STATIC = null;
+let fine = [];            // 1 s rows
+let coarse = [];          // 10 s rows (session view)
+let latest = null;
+let range = 300;          // seconds or "session"
+let hoverT = null;        // shared crosshair time
+let dirty = true;
+
+// thresholds (match alerts.py). AMD Radeon: edge temp, plus hot spot (junction) which runs
+// 15-25 °C hotter by design and throttles at 110 °C. Ryzen: Tctl.
+const LIMITS = {
+  cpuTemp: {warn: 80, crit: 87},
+  gpuTemp: {warn: 80, crit: 88},
+  hotspot: {warn: 100, crit: 107},
+  pct:     {warn: 85, crit: 95},
+};
+function level(v, lim) { return v == null ? "good" : v >= lim.crit ? "critical" : v >= lim.warn ? "warning" : "good"; }
+const STATUS_TEXT = {good: "✓ OK", warning: "▲ Warm", critical: "■ Hot"};
+const LVL_COLOR = {};
+const loadLevelColors = () => Object.assign(LVL_COLOR, {good: C.good, warning: C.warning, critical: C.critical});
+loadLevelColors();
+
+// ------------------------------------------------------------------ tiles
+const TILES = {
+  "tiles-gpu": [["gpu-util", "GPU usage"], ["gpu-temp", "GPU temperature"], ["gpu-power", "GPU power"], ["gpu-vram", "VRAM"]],
+  "tiles-cpu": [["cpu-util", "CPU usage", "cpu"], ["cpu-temp", "CPU temperature", "cpu"], ["ram", "RAM", "cpu"], ["cpu-power", "CPU power", "cpu"]],
+};
+for (const [box, list] of Object.entries(TILES)) {
+  $(box).innerHTML = list.map(([id, label, kind]) => `
+    <div class="tile panel" id="t-${id}" data-kind="${kind || "gpu"}">
+      <div class="label">${label}</div>
+      <div class="value">–</div>
+      <div class="meter"><div style="width:0"></div></div>
+      <div class="sub"></div>
+    </div>`).join("");
+}
+
+function setTile(id, valueHtml, pct, lvl, sub) {
+  const el = $("t-" + id);
+  el.querySelector(".value").innerHTML = valueHtml;
+  const m = el.querySelector(".meter");
+  if (pct == null) { m.style.visibility = "hidden"; }
+  else {
+    m.style.visibility = "";
+    m.className = "meter" + (lvl && lvl !== "good" ? " " + lvl : el.dataset.kind === "cpu" ? " cpu" : "");
+    m.firstElementChild.style.width = Math.max(0, Math.min(100, pct)) + "%";
+  }
+  el.querySelector(".sub").innerHTML = sub || "";
+}
+const statusSpan = lvl => `<span class="status ${lvl}">${STATUS_TEXT[lvl]}</span>`;
+
+function renderTiles(s) {
+  const g = s.gpu || {}, c = s.cpu, m = s.mem;
+  const vramTot = STATIC?.gpu?.vram_total_gb;
+  setTile("gpu-util", `${num(g.util)}<small>%</small>`, g.util, level(g.util, LIMITS.pct),
+    `Core ${num(g.clock_core)} MHz · Mem ${num(g.clock_mem)} MHz`);
+  const gl = level(g.temp, LIMITS.gpuTemp), hl = level(g.hotspot, LIMITS.hotspot);
+  setTile("gpu-temp", `${num(g.temp)}<small> °C</small>`, g.temp, gl === "good" ? hl : gl,
+    `${statusSpan(gl === "good" ? hl : gl)} · Hot spot ${num(g.hotspot)}° · Fan ${num(g.fan)}%`);
+  if (g.power_w != null) gpuPeakW = Math.max(gpuPeakW, g.power_w);
+  setTile("gpu-power", g.power_limit_w ? `${num(g.power_w)}<small> / ${num(g.power_limit_w)} W</small>`
+                                       : `${num(g.power_w)}<small> W</small>`,
+    g.power_w != null && gpuPeakW ? g.power_w / (g.power_limit_w || gpuPeakW) * 100 : null, null,
+    `Peak this session ${num(gpuPeakW || null)} W`);
+  const vp = vramTot ? g.vram_used_gb / vramTot * 100 : null;
+  setTile("gpu-vram", `${num(g.vram_used_gb, 1)}<small> / ${num(vramTot, 0)} GB</small>`, vp,
+    level(vp, LIMITS.pct), vp != null ? `${num(vp)}% used` : "");
+  setTile("cpu-util", `${num(c.util)}<small>%</small>`, c.util, level(c.max_core, LIMITS.pct),
+    `Busiest thread ${num(c.max_core)}%` + (c.load1 != null ? ` · Load ${num(c.load1, 2)}` : ""));
+  const cl = level(c.temp, LIMITS.cpuTemp);
+  const ccd = Object.entries(c.temps || {}).filter(([k]) => k.startsWith("Tccd")).map(([k, v]) => `${k.replace("Tccd", "CCD")} ${num(v)}°`).join(" · ");
+  setTile("cpu-temp", `${num(c.temp)}<small> °C</small>`, c.temp, cl,
+    `${statusSpan(cl)}${ccd ? " · " + ccd : ""} · ${c.governor || ""}`);
+  setTile("ram", `${num(m.used_gb, 1)}<small> / ${num(STATIC?.ram_total_gb, 0)} GB</small>`, m.percent,
+    level(m.percent, LIMITS.pct), `Page file ${num(m.swap_used_gb, 2)} GB`);
+  const fastest = c.freq?.length ? Math.max(...c.freq) : null;
+  setTile("cpu-power", `${num(c.power_w)}<small> W</small>`, null, null,
+    c.power_w == null && STATIC && !STATIC.elevated ? "Needs admin: run Setup" : `Fastest core ${num(fastest)} MHz`);
+
+  $("overhead").textContent = `Dashboard backend: ${num(s.self.cpu, 1)}% CPU · ${num(s.self.rss_mb)} MB`;
+}
+let gpuPeakW = 0;   // AMD exposes no power limit: power meters are scaled to the session peak
+
+// ------------------------------------------------------------------ central gauge (SVG)
+const SVGNS = "http://www.w3.org/2000/svg";
+const G = {cx: 300, cy: 220};
+function el(tag, attrs, parent, text) {
+  const e = document.createElementNS(SVGNS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text != null) e.textContent = text;
+  (parent || $("gauge")).appendChild(e);
+  return e;
+}
+const polar = (r, deg) => [G.cx + r * Math.sin(deg * Math.PI / 180), G.cy - r * Math.cos(deg * Math.PI / 180)];
+function arcPath(r, a0, a1) {
+  const [x0, y0] = polar(r, a0), [x1, y1] = polar(r, a1);
+  return `M${x0} ${y0} A${r} ${r} 0 ${Math.abs(a1 - a0) > 180 ? 1 : 0} ${a1 > a0 ? 1 : 0} ${x1} ${y1}`;
+}
+function buildGauge() {
+  $("gauge").innerHTML = "";
+  const edge = hexA(C.deco, .35);
+  // outer frame: tick ring + bracket arcs
+  for (let a = 0; a < 360; a += 6) {
+    const [x0, y0] = polar(196, a), [x1, y1] = polar(a % 30 ? 201 : 206, a);
+    el("line", {x1: x0, y1: y0, x2: x1, y2: y1, stroke: edge, "stroke-width": a % 30 ? 1 : 2});
+  }
+  el("circle", {cx: G.cx, cy: G.cy, r: 190, fill: "none", stroke: hexA(C.deco, .2), "stroke-width": 1});
+  for (const [a0, a1] of [[-125, -55], [55, 125]])
+    el("path", {d: arcPath(214, a0, a1), fill: "none", stroke: C.deco, "stroke-width": 3, "stroke-linecap": "round", opacity: .8});
+  if (document.documentElement.dataset.theme === "hyperspace") {
+    // targeting computer: corner range brackets and crosshair ticks
+    const b = 30, x0 = G.cx - 232, x1 = G.cx + 232, y0 = G.cy - 212, y1 = G.cy + 212;
+    for (const [x, y, dx, dy] of [[x0, y0, 1, 1], [x1, y0, -1, 1], [x0, y1, 1, -1], [x1, y1, -1, -1]])
+      el("path", {d: `M${x} ${y + dy * b} V${y} H${x + dx * b}`, fill: "none", stroke: C.deco, "stroke-width": 2});
+    for (const a of [0, 90, 180, 270]) {
+      const [xa, ya] = polar(184, a), [xb, yb] = polar(222, a);
+      el("line", {x1: xa, y1: ya, x2: xb, y2: yb, stroke: C.deco, "stroke-width": 2});
+    }
+    el("circle", {cx: G.cx, cy: G.cy, r: 120, fill: "none", stroke: hexA(C.deco, .35), "stroke-width": 1, "stroke-dasharray": "2 6"});
+  }
+  // segmented temperature arcs: GPU on top (left→right), CPU on bottom (left→right)
+  G.segs = {gpu: [], cpu: []};
+  const N = 30;
+  for (let i = 0; i < N; i++) {
+    const top = -62 + (i + 0.5) * 124 / N, bot = 242 - (i + 0.5) * 124 / N;
+    for (const [key, a] of [["gpu", top], ["cpu", bot]]) {
+      const [x0, y0] = polar(150, a), [x1, y1] = polar(176, a);
+      G.segs[key].push(el("line", {x1: x0, y1: y0, x2: x1, y2: y1, "stroke-width": 7}));
+    }
+  }
+  // power ring
+  el("circle", {cx: G.cx, cy: G.cy, r: 108, fill: C.gaugeFill, stroke: hexA(C.s1, .14), "stroke-width": 12});
+  G.power = el("circle", {cx: G.cx, cy: G.cy, r: 108, fill: "none", stroke: C.s1, "stroke-width": 12,
+    pathLength: 100, "stroke-dasharray": "0 100", transform: `rotate(-90 ${G.cx} ${G.cy})`, "stroke-linecap": "butt"});
+  el("circle", {cx: G.cx, cy: G.cy, r: 92, fill: "none", stroke: hexA(C.deco, .25), "stroke-width": 1});
+  // texts
+  G.gpuT = el("text", {x: G.cx, y: G.cy - 121, "text-anchor": "middle", class: "hd"}, null, "GPU – °C");
+  G.cpuT = el("text", {x: G.cx, y: G.cy + 137, "text-anchor": "middle", class: "hd"}, null, "CPU – °C");
+  G.game = el("text", {x: G.cx, y: G.cy - 48, "text-anchor": "middle", class: "lbl"}, null, "FPS");
+  G.fps = el("text", {x: G.cx, y: G.cy + 18, "text-anchor": "middle", "font-size": 68, "font-weight": 700, class: "big"}, null, "–");
+  G.lows = el("text", {x: G.cx, y: G.cy + 42, "text-anchor": "middle", class: "lbl"}, null, "");
+  G.pow = el("text", {x: G.cx, y: G.cy + 63, "text-anchor": "middle", class: "lbl"}, null, "");
+  // side callouts
+  const call = (x, anchor, lx, title, id) => {
+    el("path", {d: `M${lx} ${G.cy} H${anchor === "start" ? x - 6 : x + 6}`, stroke: hexA(C.deco, .5), "stroke-width": 1, fill: "none"});
+    el("text", {x, y: G.cy - 4, "text-anchor": anchor, class: "hd"}, null, title);
+    G[id] = el("text", {x, y: G.cy + 14, "text-anchor": anchor, class: "lbl"}, null, "");
+  };
+  call(6, "start", 78, "GPU", "gpuName");
+  call(594, "end", 522, "CPU", "cpuName");
+}
+function paintSegs(segs, v, lim, color) {
+  const frac = v == null ? 0 : Math.max(0, Math.min(1, (v - 20) / 80));   // scale 20–100 °C
+  const lit = Math.round(frac * segs.length);
+  segs.forEach((s, i) => {
+    const t = 20 + 80 * (i + 1) / segs.length;
+    const c = t > lim.crit ? C.critical : t > lim.warn ? C.warning : color;
+    s.setAttribute("stroke", i < lit ? c : hexA(c, .13));
+  });
+}
+function renderGauge(s) {
+  const g = s.gpu || {}, c = s.cpu, gm = s.game || {};
+  paintSegs(G.segs.gpu, g.temp, LIMITS.gpuTemp, C.s1);
+  paintSegs(G.segs.cpu, c.temp, LIMITS.cpuTemp, C.s2);
+  G.gpuT.textContent = `GPU ${num(g.temp)} °C`;
+  G.cpuT.textContent = `CPU ${num(c.temp)} °C`;
+  const pmax = g.power_limit_w || gpuPeakW;
+  const pp = pmax && g.power_w != null ? Math.min(100, g.power_w / pmax * 100) : 0;
+  G.power.setAttribute("stroke-dasharray", `${pp} 100`);
+  G.pow.textContent = g.power_limit_w ? `PWR ${num(g.power_w)} / ${num(g.power_limit_w)} W` : `PWR ${num(g.power_w)} W`;
+  if (gm.active) {
+    G.game.textContent = `FPS // ${gm.game}`.slice(0, 22);
+    G.fps.textContent = num(gm.fps);
+    G.lows.textContent = `1% ${num(gm.low1_fps)} · 0.1% ${num(gm.low01_fps)}`;
+  } else if (gm.last_game) {
+    G.game.textContent = "NO GAME RUNNING";
+    G.fps.textContent = "–";
+    G.lows.textContent = `LAST: ${gm.last_game.game}`.slice(0, 22);
+  } else {
+    G.game.textContent = "NO GAME RUNNING"; G.fps.textContent = "–";
+    G.lows.textContent = gm.capture === "off" ? "FPS CAPTURE OFF" : "";
+  }
+}
+
+// ------------------------------------------------------------------ alerts: sound, banner, log
+let lastSeq = null, testUntil = 0, actx = null;
+const soundMode = () => localStorage.getItem("pcmon.sound") || "critical";
+$("sound-mode").value = soundMode();
+$("sound-mode").addEventListener("change", e => localStorage.setItem("pcmon.sound", e.target.value));
+
+function beep(level) {
+  try {
+    actx = actx || new AudioContext();
+    if (actx.state === "suspended") actx.resume();
+    const tones = level === "critical" ? [880, 660, 880] : [660];
+    tones.forEach((f, i) => {
+      const o = actx.createOscillator(), g = actx.createGain(), t0 = actx.currentTime + i * 0.22;
+      o.type = "sine"; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(0.25, t0 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.18);
+      o.connect(g).connect(actx.destination); o.start(t0); o.stop(t0 + 0.2);
+    });
+    clearTimeout(beep.idle);   // let the audio engine sleep again afterwards
+    beep.idle = setTimeout(() => actx.suspend(), 2000);
+  } catch (e) { /* no audio device: banner still shows */ }
+}
+function flashBanner() {
+  const b = $("alert-banner");
+  b.classList.remove("flash"); void b.offsetWidth; b.classList.add("flash");
+}
+$("alert-banner").addEventListener("animationend", e => e.target.classList.remove("flash"));
+
+// called for every update, even while the window is minimized, so the sound still plays
+function handleAlerts(al) {
+  if (!al) return;
+  if (lastSeq === null) { lastSeq = al.seq; return; }   // don't replay old alerts when the page loads
+  const fresh = al.log.filter(e => e.seq && e.seq > lastSeq);
+  lastSeq = al.seq;
+  if (!fresh.length) return;
+  const worst = fresh.some(e => e.level === "critical") ? "critical" : "warning";
+  const mode = soundMode();
+  if (mode === "all" || (mode === "critical" && worst === "critical")) beep(worst);
+  flashBanner();
+}
+$("test-alert").addEventListener("click", () => {
+  testUntil = Date.now() + 6000;
+  if (soundMode() !== "off") beep("critical");
+  if (latest) renderBanner(latest.alerts);
+  flashBanner();
+});
+
+function renderBanner(al) {
+  const items = [...(al?.active || [])];
+  if (Date.now() < testUntil) items.unshift({level: "critical", msg: "Test alert: this is how an alert looks and sounds"});
+  const b = $("alert-banner");
+  b.classList.toggle("show", items.length > 0);
+  b.classList.toggle("critical", items.some(a => a.level === "critical"));
+  b.innerHTML = items.map(a => `<span class="status ${a.level}">${a.level === "critical" ? "■" : "▲"} ${esc(a.msg)}</span>`).join("");
+}
+
+// ------------------------------------------------------------------ status panel
+function renderStatus(s) {
+  const g = s.gpu || {}, c = s.cpu, gm = s.game || {};
+  const vramTot = STATIC?.gpu?.vram_total_gb, vp = vramTot ? g.vram_used_gb / vramTot * 100 : null;
+  const checks = [
+    ["GPU temperature", level(g.temp, LIMITS.gpuTemp), `${num(g.temp)} °C`],
+    ["CPU temperature", level(c.temp, LIMITS.cpuTemp), `${num(c.temp)} °C`],
+    ["VRAM", level(vp, LIMITS.pct), `${num(vp)}% used`],
+    ["RAM", level(s.mem.percent, LIMITS.pct), `${num(s.mem.percent)}% used`],
+    ["GPU hot spot", level(g.hotspot, LIMITS.hotspot), `${num(g.hotspot)} °C`],
+  ];
+  const al = s.alerts || {active: [], log: []};
+  const top = al.active[0];
+  let msg;
+  if (top) msg = `${top.level === "critical" ? "■" : "▲"} ${top.msg}. Check it, senpai!`;
+  else if (gm.active) msg = `✓ All systems stable! Tracking ${gm.game} at ${num(gm.fps)} FPS.`;
+  else msg = "✓ All systems stable, senpai!";
+  $("bubble").textContent = msg;
+  const dr = $("droids");
+  dr.style.setProperty("--droid-eye", top ? LVL_COLOR[top.level] : C.s1);
+  dr.setAttribute("aria-label", top ? `Droids: ${top.msg}` : "Droids: all systems stable");
+  $("bubble").style.borderColor = top ? LVL_COLOR[top.level] : "";
+  const log = al.log.slice(-3).reverse();
+  $("alert-log").innerHTML = log.length ? log.map(e => `<li><span>${fmtHM(e.t)}</span><span>${
+    e.level === "cleared" ? `<span class="status good">✓</span> ${esc(e.msg)}`
+                          : `<span class="status ${e.level}">${e.level === "critical" ? "■" : "▲"}</span> ${esc(e.msg)}`}</span></li>`).join("")
+    : "<li>None this session</li>";
+  renderBanner(al);
+  $("checks").innerHTML = checks.map(([n, l, v]) =>
+    `<li><span>${n}</span><span><span class="status ${l}">${STATUS_TEXT[l]}</span> · ${esc(v)}</span></li>`).join("");
+}
+
+// ------------------------------------------------------------------ charts
+function niceStep(span, n) {
+  const raw = span / n, p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p;
+  return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * p;
+}
+
+class LineChart {
+  constructor(id, opts) {
+    this.el = $(id); this.o = opts;
+    this.cv = document.createElement("canvas"); this.el.appendChild(this.cv);
+    this.ctx = this.cv.getContext("2d");
+    new ResizeObserver(() => { this.resize(); this.draw(); }).observe(this.el);
+    this.el.addEventListener("mousemove", e => this.hover(e));
+    this.el.addEventListener("mouseleave", () => { hoverT = null; drawAll(); hideTip(); });
+    this.renderLegend();
+  }
+  renderLegend() {
+    const lg = $(this.o.legend), opts = this.o;
+    if (lg) lg.innerHTML = opts.series.map(s => `<span class="key"><i style="background:${C[s.color]}"></i>${s.name}</span>`).join("")
+      + (opts.strip ? `<span class="key"><i class="block" style="background:${C.serious}"></i>${opts.strip.name}</span>` : "");
+  }
+  resize() {
+    const r = this.el.getBoundingClientRect(), d = devicePixelRatio || 1;
+    this.w = r.width; this.h = r.height;
+    this.cv.width = Math.round(r.width * d); this.cv.height = Math.round(r.height * d);
+    this.ctx.setTransform(d, 0, 0, d, 0, 0);
+  }
+  layout() {
+    const strip = this.o.strip ? 10 : 0;
+    return {l: 48, r: 12, t: 8, b: 22 + strip, strip};
+  }
+  draw() {
+    if (!this.w) this.resize();
+    const ctx = this.ctx, o = this.o, P = this.layout();
+    const {rows, x0, x1} = viewRows();
+    this.rows = rows; this.x0 = x0; this.x1 = x1;
+    ctx.clearRect(0, 0, this.w, this.h);
+    const pw = this.w - P.l - P.r, ph = this.h - P.t - P.b;
+    if (pw <= 0 || ph <= 0) return;
+
+    // y domain
+    let yMin = o.yMin ?? 0, yMax = typeof o.yMax === "function" ? o.yMax() : o.yMax;
+    if (yMax == null) {
+      let m = 0;
+      for (const r of rows) for (const s of o.series) if (r[s.key] != null && r[s.key] > m) m = r[s.key];
+      for (const ref of (o.refs?.() || [])) if (ref.v > m) m = ref.v;
+      yMax = m > 0 ? m * 1.1 : 1;
+    }
+    const step = niceStep(yMax - yMin, Math.max(2, Math.min(4, Math.floor((this.h - P.t - P.b) / 30))));
+    yMax = Math.ceil(yMax / step) * step;
+    const X = t => P.l + (t - x0) / (x1 - x0) * pw;
+    const Y = v => P.t + ph - (v - yMin) / (yMax - yMin) * ph;
+    this.X = X; this.Y = Y; this.P = P;
+
+    // grid + y ticks
+    ctx.font = "12px " + C.font; ctx.textBaseline = "middle"; ctx.textAlign = "right";
+    ctx.lineWidth = 1;
+    const ticks = [yMin];
+    for (let v = Math.floor(yMin / step + 1) * step; v <= yMax + 1e-9; v += step) ticks.push(v);
+    for (const v of ticks) {
+      const y = Math.round(Y(v)) + 0.5;
+      ctx.strokeStyle = v === yMin ? C.axis : C.grid;
+      ctx.beginPath(); ctx.moveTo(P.l, y); ctx.lineTo(P.l + pw, y); ctx.stroke();
+      ctx.fillStyle = C.text2;
+      ctx.fillText(v >= 10000 ? (v / 1000) + "K" : num(v, step < 1 ? 1 : 0), P.l - 6, y);
+    }
+    // x ticks + vertical grid
+    ctx.textAlign = "center"; ctx.textBaseline = "top";
+    const span = x1 - x0;
+    const maxTicks = Math.max(2, Math.min(6, Math.floor(pw / 80)));   // keep time labels ~80px apart
+    const xs = [60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600].find(s => span / s <= maxTicks) || 21600;
+    for (let t = Math.ceil(x0 / xs) * xs; t <= x1; t += xs) {
+      const x = Math.round(X(t)) + 0.5;
+      ctx.strokeStyle = C.grid; ctx.beginPath(); ctx.moveTo(x, P.t); ctx.lineTo(x, P.t + ph); ctx.stroke();
+      const lbl = fmtHM(t), half = ctx.measureText(lbl).width / 2;
+      ctx.fillStyle = C.text2; ctx.fillText(lbl, Math.min(Math.max(x, P.l + half), this.w - 2 - half), P.t + ph + 6 + P.strip);
+    }
+
+    // reference lines (dashed, secondary ink, labelled)
+    for (const ref of (o.refs?.() || [])) {
+      if (ref.v == null || ref.v > yMax) continue;
+      const y = Math.round(Y(ref.v)) + 0.5;
+      ctx.save(); ctx.setLineDash([6, 4]); ctx.lineWidth = 1.5; ctx.strokeStyle = C.text2;
+      ctx.beginPath(); ctx.moveTo(P.l, y); ctx.lineTo(P.l + pw, y); ctx.stroke(); ctx.restore();
+      ctx.fillStyle = C.text2; ctx.textAlign = "left"; ctx.textBaseline = "bottom";
+      ctx.fillText(ref.label, P.l + 4, y - 3);
+    }
+
+    // throttle strip
+    if (o.strip) {
+      const sy = P.t + ph + 3;
+      ctx.fillStyle = C.serious;
+      const gap = (STATIC?.interval || 1) * (range === "session" ? STATIC.coarse_every : 1);
+      for (let i = 0; i < rows.length; i++) {
+        if (!rows[i][o.strip.key]) continue;
+        const xa = X(rows[i].t - gap), xb = X(rows[i].t);
+        ctx.fillRect(Math.max(P.l, xa), sy, Math.max(1, xb - xa), 5);
+      }
+    }
+
+    // lines (a soft wide stroke underneath gives the neon glow without blur filters)
+    const maxGap = (range === "session" ? 3 * STATIC.coarse_every : 3) * (STATIC?.interval || 1);
+    ctx.lineJoin = "round"; ctx.lineCap = "round";
+    ctx.save(); ctx.beginPath(); ctx.rect(P.l, P.t - 2, pw, ph + 4); ctx.clip();
+    for (const s of o.series) {
+      const segs = []; let seg = null, prevT = null;
+      for (const r of rows) {
+        const v = r[s.key];
+        if (v == null || (prevT != null && r.t - prevT > maxGap)) seg = null;
+        if (v != null) { if (!seg) segs.push(seg = []); seg.push([X(r.t), Y(v)]); }
+        prevT = r.t;
+      }
+      for (const pts of segs) {
+        ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+        ctx.strokeStyle = hexA(C[s.color], .2); ctx.lineWidth = 6; ctx.stroke();
+        ctx.strokeStyle = C[s.color]; ctx.lineWidth = 2; ctx.stroke();
+        if (o.area) {
+          ctx.lineTo(pts.at(-1)[0], Y(yMin)); ctx.lineTo(pts[0][0], Y(yMin)); ctx.closePath();
+          ctx.fillStyle = hexA(C[s.color], .1); ctx.fill();
+        }
+      }
+    }
+    ctx.restore();
+
+    // crosshair
+    const hr = hoverT != null ? nearest(rows, hoverT) : null;
+    if (hr) {
+      const x = Math.round(X(hr.t)) + 0.5;
+      ctx.strokeStyle = C.axis; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x, P.t); ctx.lineTo(x, P.t + ph); ctx.stroke();
+      for (const s of o.series) {
+        const v = hr[s.key]; if (v == null) continue;
+        ctx.beginPath(); ctx.arc(X(hr.t), Y(v), 4, 0, Math.PI * 2);
+        ctx.fillStyle = C[s.color]; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = C.panel; ctx.stroke();
+      }
+    }
+  }
+  hover(e) {
+    if (!this.rows?.length || !this.X) return;
+    const r = this.el.getBoundingClientRect(), mx = e.clientX - r.left;
+    const P = this.P, pw = this.w - P.l - P.r;
+    if (mx < P.l - 8 || mx > P.l + pw + 8) { hoverT = null; drawAll(); hideTip(); return; }
+    hoverT = this.x0 + (mx - P.l) / pw * (this.x1 - this.x0);
+    drawAll();
+    const hr = nearest(this.rows, hoverT); if (!hr) return;
+    showTip(e, `<div class="t">${fmtTime(hr.t)}</div>` +
+      this.o.series.map(s => `<div class="row"><span class="key"><i style="background:${C[s.color]}"></i>${s.name}</span><b>${num(hr[s.key], s.d || 0)}${s.unit || ""}</b></div>`).join("") +
+      (this.o.strip ? `<div class="row"><span>${this.o.strip.name}</span><b>${hr[this.o.strip.key] ? "Yes" : "No"}</b></div>` : ""));
+  }
+}
+
+function nearest(rows, t) {
+  if (!rows.length) return null;
+  let lo = 0, hi = rows.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; rows[m].t < t ? lo = m : hi = m; }
+  return Math.abs(rows[lo].t - t) < Math.abs(rows[hi].t - t) ? rows[lo] : rows[hi];
+}
+
+function viewRows() {
+  const now = latest?.t ?? Date.now() / 1000;
+  if (range === "session") {
+    const x0 = STATIC?.started ?? (coarse[0]?.t ?? now - 60);
+    return {rows: coarse, x0, x1: Math.max(now, x0 + 60)};
+  }
+  const x0 = now - range;
+  let i = 0; while (i < fine.length && fine[i].t < x0) i++;
+  return {rows: fine.slice(i), x0, x1: now};
+}
+
+const tip = $("tip");
+function showTip(e, html) {
+  tip.innerHTML = html; tip.style.display = "block";
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  let x = e.clientX + 16, y = e.clientY + 12;
+  if (x + w > innerWidth - 8) x = e.clientX - w - 16;
+  if (y + h > innerHeight - 8) y = e.clientY - h - 12;
+  tip.style.left = x + "px"; tip.style.top = y + "px";
+}
+function hideTip() { tip.style.display = "none"; }
+
+// GPU = cyan, CPU = pink everywhere (gauge, tiles, charts)
+const charts = [
+  new LineChart("c-fps", {legend: "lg-fps", area: true,
+    series: [{key: "fps", name: "FPS (average each second)", color: "s1", unit: " FPS"}]}),
+  new LineChart("c-ft", {legend: "lg-ft",
+    refs: () => [{v: 16.7, label: "16.7 ms = 60 FPS"}],
+    series: [
+      {key: "ft_avg", name: "Average frame", color: "s1", unit: " ms", d: 1},
+      {key: "ft_max", name: "Slowest frame (stutter)", color: "s2", unit: " ms", d: 1},
+    ]}),
+  new LineChart("c-usage", {legend: "lg-usage", yMax: 100, series: [
+    {key: "gpu_util", name: "GPU", color: "s1", unit: "%"},
+    {key: "cpu_util", name: "CPU (all threads)", color: "s2", unit: "%"},
+    {key: "cpu_max_core", name: "CPU busiest thread", color: "s3", unit: "%"},
+  ]}),
+  new LineChart("c-temp", {legend: "lg-temp", yMin: 20, yMax: 110, series: [
+    {key: "gpu_temp", name: "GPU", color: "s1", unit: " °C"},
+    {key: "gpu_hotspot", name: "GPU hot spot", color: "s3", unit: " °C"},
+    {key: "cpu_temp", name: "CPU (Tctl)", color: "s2", unit: " °C"},
+  ]}),
+  new LineChart("c-power", {legend: "lg-power", area: true,
+    refs: () => latest?.gpu?.power_limit_w ? [{v: latest.gpu.power_limit_w, label: `Limit ${latest.gpu.power_limit_w} W`}] : [],
+    series: [{key: "gpu_power", name: "GPU", color: "s1", unit: " W", d: 0},
+             {key: "cpu_power", name: "CPU package", color: "s2", unit: " W", d: 0}]}),
+  new LineChart("c-clock", {legend: "lg-clock",
+    series: [
+      {key: "gpu_clock", name: "GPU core", color: "s1", unit: " MHz"},
+      {key: "cpu_freq_max", name: "CPU fastest thread", color: "s2", unit: " MHz"},
+    ]}),
+  new LineChart("c-vram", {legend: "lg-vram", area: true,
+    refs: () => STATIC?.gpu?.vram_total_gb ? [{v: STATIC.gpu.vram_total_gb, label: `Total ${num(STATIC.gpu.vram_total_gb, 0)} GB`}] : [],
+    series: [{key: "gpu_vram", name: "VRAM", color: "s1", unit: " GB", d: 2}]}),
+  new LineChart("c-ram", {legend: "lg-ram", area: true,
+    refs: () => STATIC ? [{v: STATIC.ram_total_gb, label: `Total ${num(STATIC.ram_total_gb, 0)} GB`}] : [],
+    series: [{key: "ram_used", name: "RAM", color: "s2", unit: " GB", d: 1}]}),
+];
+
+// ------------------------------------------------------------------ per-thread LED columns
+const cores = {el: $("c-cores"), cv: document.createElement("canvas")};
+cores.el.appendChild(cores.cv); cores.ctx = cores.cv.getContext("2d");
+new ResizeObserver(() => { const r = cores.el.getBoundingClientRect(), d = devicePixelRatio || 1;
+  cores.w = r.width; cores.h = r.height; cores.cv.width = r.width * d; cores.cv.height = r.height * d;
+  cores.ctx.setTransform(d, 0, 0, d, 0, 0); drawCores(); }).observe(cores.el);
+cores.el.addEventListener("mousemove", e => {
+  if (!latest || !cores.slots) return;
+  const r = cores.el.getBoundingClientRect(), mx = e.clientX - r.left;
+  const i = cores.slots.findIndex(s => mx >= s.a && mx < s.b);
+  if (i < 0) return hideTip();
+  const c = latest.cpu;
+  showTip(e, `<div class="t">Thread ${i}</div><div class="row"><span>Usage</span><b>${num(c.per_core[i])}%</b></div><div class="row"><span>Clock</span><b>${num(c.freq[i])} MHz</b></div>`);
+});
+cores.el.addEventListener("mouseleave", hideTip);
+
+function drawCores() {
+  const ctx = cores.ctx; if (!cores.w || !latest) return;
+  const c = latest.cpu, n = c.per_core.length;
+  const P = {l: 40, r: 8, t: 22, b: 22}, pw = cores.w - P.l - P.r, ph = cores.h - P.t - P.b;
+  ctx.clearRect(0, 0, cores.w, cores.h);
+  ctx.font = "12px " + C.font; ctx.lineWidth = 1;
+  ctx.textAlign = "right"; ctx.textBaseline = "middle"; ctx.fillStyle = C.text2;
+  for (const v of [0, 50, 100]) ctx.fillText(v, P.l - 8, P.t + ph - v / 100 * ph);
+  const band = pw / n, bw = Math.min(44, band - 10);
+  const segH = 5, gap = 3, nseg = Math.floor((ph - 6) / (segH + gap));
+  const busiest = c.per_core.indexOf(Math.max(...c.per_core));
+  cores.slots = [];
+  for (let i = 0; i < n; i++) {
+    const x = P.l + i * band + (band - bw) / 2, v = c.per_core[i], hot = i === busiest;
+    const col = hot ? C.s2 : C.s1;
+    cores.slots.push({a: P.l + i * band, b: P.l + (i + 1) * band});
+    ctx.beginPath(); ctx.roundRect(x + .5, P.t + .5, bw - 1, ph - 1, 4);
+    ctx.fillStyle = hexA(col, hot ? .08 : .03); ctx.fill();
+    ctx.strokeStyle = hexA(col, hot ? .9 : .35); ctx.lineWidth = hot ? 1.5 : 1; ctx.stroke();
+    const lit = Math.round(v / 100 * nseg);
+    for (let k = 0; k < nseg; k++) {
+      const y = P.t + ph - 4 - (k + 1) * (segH + gap) + gap;
+      ctx.fillStyle = k < lit ? col : hexA(col, .07);
+      ctx.fillRect(x + 5, y, bw - 10, segH);
+    }
+    ctx.fillStyle = C.text2; ctx.textAlign = "center"; ctx.textBaseline = "top";
+    ctx.fillText(i, x + bw / 2, P.t + ph + 6);
+    if (hot) { ctx.fillStyle = C.text; ctx.textBaseline = "bottom"; ctx.font = "600 13px " + C.font;
+      ctx.fillText(num(v) + "%", x + bw / 2, P.t - 4); ctx.font = "12px " + C.font; }
+  }
+  $("lg-cores").textContent = `· busiest: thread ${busiest} at ${num(c.per_core[busiest])}%, ${num(c.freq[busiest])} MHz`;
+}
+
+// ------------------------------------------------------------------ table view
+const COLS = [["t", "Time"], ["fps", "FPS"], ["ft_max", "Slowest frame ms"], ["cpu_util", "CPU %"], ["cpu_max_core", "Busiest thread %"], ["cpu_temp", "CPU °C"],
+  ["cpu_power", "CPU W"], ["gpu_util", "GPU %"], ["gpu_temp", "GPU °C"], ["gpu_hotspot", "Hot spot °C"],
+  ["gpu_power", "GPU W"], ["gpu_clock", "GPU MHz"], ["gpu_vram", "VRAM GB"], ["ram_used", "RAM GB"]];
+function renderTable() {
+  if (!$("table-view").open) return;
+  const rows = viewRows().rows.slice(-60).reverse();
+  $("table-wrap").innerHTML = `<table><thead><tr>${COLS.map(c => `<th>${c[1]}</th>`).join("")}</tr></thead><tbody>${
+    rows.map(r => `<tr>${COLS.map(([k]) => `<td>${k === "t" ? fmtTime(r.t) : num(r[k], k.includes("vram") || k === "ram_used" || k === "ft_max" ? 1 : 0)}</td>`).join("")}</tr>`).join("")
+  }</tbody></table>`;
+}
+$("open-table").addEventListener("click", () => { $("table-view").showModal(); renderTable(); });
+$("close-table").addEventListener("click", () => $("table-view").close());
+
+// ------------------------------------------------------------------ loop
+function drawAll() {
+  if (document.hidden) { dirty = true; return; }
+  for (const c of charts) c.draw();
+  dirty = false;
+}
+function renderAll(s) {
+  renderTiles(s); renderGauge(s); renderStatus(s);
+  drawAll(); drawCores(); renderTable(); updateSession();
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && dirty && latest) renderAll(latest); });
+
+function updateSession() {
+  if (!STATIC) return;
+  const s = Math.floor(Date.now() / 1000 - STATIC.started), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
+  $("session").textContent = `Session ${h ? h + " h " : ""}${m} min`;
+}
+
+async function loadHistory() {
+  fine = await (await fetch("/api/history")).json();
+  if (range === "session") coarse = await (await fetch("/api/history?res=coarse")).json();
+}
+
+let sinceCoarse = 0;
+function connect() {
+  const es = new EventSource("/api/stream");
+  es.onopen = () => { $("conn").textContent = "Live"; $("conn").classList.remove("down"); };
+  es.onerror = () => { $("conn").textContent = "Disconnected"; $("conn").classList.add("down"); };
+  es.onmessage = async ev => {
+    const s = JSON.parse(ev.data);
+    latest = s;
+    handleAlerts(s.alerts);
+    if (s.row && (!fine.length || s.row.t > fine.at(-1).t)) {
+      fine.push(s.row); if (fine.length > 3600) fine.shift();
+    }
+    if (range === "session" && ++sinceCoarse >= (STATIC?.coarse_every || 10)) {
+      sinceCoarse = 0; coarse = await (await fetch("/api/history?res=coarse")).json();
+    }
+    if (document.hidden) { dirty = true; return; }
+    renderAll(s);
+  };
+}
+
+document.querySelectorAll(".ranges button").forEach(b => b.addEventListener("click", async () => {
+  document.querySelectorAll(".ranges button").forEach(x => x.setAttribute("aria-pressed", x === b));
+  range = b.dataset.range === "session" ? "session" : +b.dataset.range;
+  if (range === "session") coarse = await (await fetch("/api/history?res=coarse")).json();
+  drawAll(); renderTable();
+}));
+
+// gauge and companion keep their shape, so their width follows the height of their row
+function fitLayout() {
+  const hero = document.querySelector(".hero"), bottom = document.querySelector(".bottom");
+  const gw = document.querySelector(".gauge-wrap"), comp = $("companion");
+  if (matchMedia("(max-height: 650px), (max-width: 1000px)").matches) { gw.style.width = comp.style.width = ""; return; }
+  gw.style.width = Math.min(hero.clientHeight * 600 / 440, hero.clientWidth * 0.42) + "px";
+  const art = document.documentElement.dataset.theme === "hyperspace" || !comp.classList.contains("noimg");
+  comp.style.width = !art ? ""
+    : Math.max(300, Math.min(bottom.clientHeight * 848 / 362, bottom.clientWidth * 0.42)) + "px";
+}
+new ResizeObserver(fitLayout).observe(document.querySelector("main"));
+
+// ------------------------------------------------------------------ themes
+const THEME_TITLES = {hud: "// TELEMETRY OVERLAY", hyperspace: "// FLIGHT DECK TELEMETRY"};
+function drawStars() {   // drawn once per resize, never animated
+  const cv = $("stars");
+  if (document.documentElement.dataset.theme !== "hyperspace") return;
+  const d = devicePixelRatio || 1, w = innerWidth, h = innerHeight;
+  cv.width = w * d; cv.height = h * d;
+  const ctx = cv.getContext("2d"); ctx.setTransform(d, 0, 0, d, 0, 0);
+  const sky = ctx.createRadialGradient(w * .7, h * .25, 0, w * .7, h * .25, Math.max(w, h) * .8);
+  sky.addColorStop(0, "#0b1230"); sky.addColorStop(.5, "#04061a"); sky.addColorStop(1, "#010108");
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, w, h);
+  let seed = 7;   // fixed seed: the same sky every time
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < w * h / 2200; i++) {
+    const x = rnd() * w, y = rnd() * h, r = rnd() < .97 ? rnd() * .9 + .2 : rnd() * 1.4 + 1, a = .35 + rnd() * .65;
+    ctx.fillStyle = rnd() < .15 ? `rgba(255,225,170,${a})` : rnd() < .3 ? `rgba(170,200,255,${a})` : `rgba(255,255,255,${a})`;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    if (r > 1.2) { ctx.fillStyle = `rgba(255,255,255,${a * .12})`; ctx.beginPath(); ctx.arc(x, y, r * 4, 0, Math.PI * 2); ctx.fill(); }
+  }
+}
+addEventListener("resize", () => { clearTimeout(drawStars.t); drawStars.t = setTimeout(drawStars, 150); });
+
+function applyTheme(name) {
+  if (!THEME_TITLES[name]) name = "hud";
+  document.documentElement.dataset.theme = name;
+  localStorage.setItem("pcmon.theme", name);
+  $("theme-select").value = name;
+  $("title-sub").textContent = THEME_TITLES[name];
+  loadColors(); loadLevelColors();
+  buildGauge();
+  if (STATIC) {
+    G.gpuName.textContent = (STATIC.gpu?.name || "").replace(/^(NVIDIA (GeForce )?|AMD Radeon(\(TM\))? )/, "");
+    G.cpuName.textContent = STATIC.cpu_model.replace(/^AMD Ryzen \d /, "").replace(/ \d+-Core Processor$/, "");
+  }
+  for (const c of charts) c.renderLegend();
+  drawStars(); fitLayout();
+  if (latest) renderAll(latest); else drawAll();
+}
+$("theme-select").addEventListener("change", e => applyTheme(e.target.value));
+
+applyTheme(document.documentElement.dataset.theme);
+(async () => {
+  STATIC = await (await fetch("/api/static")).json();
+  $("hw").textContent = `${STATIC.cpu_model} · ${STATIC.gpu?.name || "no GPU sensors"} · ${STATIC.ram_total_gb} GB RAM`
+    + (STATIC.elevated === false ? " · ⚠ not running as admin: reinstall PC Monitor (run PC-Monitor-Setup.exe) for CPU temps and FPS" : "");
+  G.gpuName.textContent = (STATIC.gpu?.name || "").replace(/^(NVIDIA (GeForce )?|AMD Radeon(\(TM\))? )/, "");
+  G.cpuName.textContent = STATIC.cpu_model.replace(/^AMD Ryzen \d /, "").replace(/ \d+-Core Processor$/, "");
+  await loadHistory();
+  updateSession();
+  connect();
+  if (location.hash === "#preview-alert") { testUntil = Date.now() + 6000; flashBanner(); }   // preview without sound
+})();
+</script>
+</body>
+</html>
